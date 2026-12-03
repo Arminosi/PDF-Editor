@@ -45,6 +45,8 @@ interface PDFViewerProps {
   pendingImages?: PendingImageData[];
   onImagePlaced?: () => void;
   onTextLayout?: (blockId: string) => void;
+  regionOCRActive?: boolean;
+  onExitRegionOCR?: () => void;
 }
 
 const EMPTY_PAGES = new Map<number, PDFPageProxy>();
@@ -70,6 +72,8 @@ export function PDFViewer({
   pendingImages,
   onImagePlaced,
   onTextLayout,
+  regionOCRActive = false,
+  onExitRegionOCR,
 }: PDFViewerProps) {
   useLocale();
   const firstPage = viewMode === 'continuous'
@@ -603,6 +607,8 @@ export function PDFViewer({
                 pendingImages={pendingImages}
                 onImagePlaced={onImagePlaced}
                 onTextLayout={onTextLayout}
+                regionOCRActive={regionOCRActive}
+                onExitRegionOCR={onExitRegionOCR}
               />}
               {!page && renderedPages.has(pageNumber) && <div className="pdf-viewer-loading" role={loadErrors?.has(pageNumber) ? 'alert' : 'status'}>
                 {loadErrors?.has(pageNumber) ? <ErrorMessage error={loadErrors.get(pageNumber)} /> : t("m.loading.document.951b0d")}

@@ -1,4 +1,28 @@
-export type OCRLanguage = 'eng' | 'chi_sim+eng';
+export type OCRLanguage =
+  | 'eng'
+  | 'chi_sim+eng'
+  | 'chi_tra+eng'
+  | 'jpn+eng'
+  | 'kor+eng'
+  | 'fra+eng'
+  | 'deu+eng'
+  | 'spa+eng';
+
+export const BUNDLED_OCR_LANGUAGES: readonly OCRLanguage[] = ['eng', 'chi_sim+eng'];
+export const SUPPORTED_OCR_LANGUAGES: readonly OCRLanguage[] = [
+  'eng',
+  'chi_sim+eng',
+  'chi_tra+eng',
+  'jpn+eng',
+  'kor+eng',
+  'fra+eng',
+  'deu+eng',
+  'spa+eng',
+];
+
+export function isBundledOCRLanguage(lang: OCRLanguage): boolean {
+  return BUNDLED_OCR_LANGUAGES.includes(lang);
+}
 
 export interface OCRProgress {
   phase: 'initializing' | 'rendering' | 'recognizing' | 'writing';
@@ -28,6 +52,11 @@ export interface OCROptions {
 export interface OCRWord {
   text: string;
   bbox: { x0: number; y0: number; x1: number; y1: number };
+}
+
+export interface RegionOCRResult {
+  text: string;
+  confidence: number | null;
 }
 
 export function abortError() { return new DOMException('OCR was cancelled.', 'AbortError'); }

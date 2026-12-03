@@ -15,6 +15,8 @@ import { ImageEditLayer } from './ImageEditLayer';
 import { ObjectEditLayer } from './ObjectEditLayer';
 import { RedactionLayer } from './RedactionLayer';
 import { PageCropLayer } from './PageCropLayer';
+import { MeasurementLayer } from './MeasurementLayer';
+import { RegionOCRLayer } from './RegionOCRLayer';
 import type { LinkDestination } from './PDFViewer';
 import type { PendingImageData } from '../Toolbar/CombinedToolbar';
 import './PageCanvas.css';
@@ -34,6 +36,8 @@ interface PageCanvasProps {
   pendingImages?: PendingImageData[];
   onImagePlaced?: () => void;
   onTextLayout?: (blockId: string) => void;
+  regionOCRActive?: boolean;
+  onExitRegionOCR?: () => void;
 }
 
 export const PageCanvas = memo(function PageCanvas({
@@ -50,6 +54,8 @@ export const PageCanvas = memo(function PageCanvas({
   pendingImages,
   onImagePlaced,
   onTextLayout,
+  regionOCRActive = false,
+  onExitRegionOCR,
 }: PageCanvasProps) {
   useLocale();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -219,6 +225,17 @@ export const PageCanvas = memo(function PageCanvas({
         />
       )}
       {dimensions.width > 0 && <PageCropLayer page={page} pageNumber={pageNumber} scale={scale} rotation={rotation} />}
+      {dimensions.width > 0 && <MeasurementLayer page={page} pageNumber={pageNumber} scale={scale} rotation={rotation} />}
+      {dimensions.width > 0 && regionOCRActive && (
+        <RegionOCRLayer
+          page={page}
+          pageNumber={pageNumber}
+          scale={scale}
+          rotation={rotation}
+          active={regionOCRActive}
+          onExit={() => onExitRegionOCR?.()}
+        />
+      )}
       {isRendering && (
         <div className="page-loading-overlay">
           <div className="page-loading-spinner" />

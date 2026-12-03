@@ -1,16 +1,20 @@
 import { create } from 'zustand';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { buildSearchText, findTextMatches } from '../utils/textSearch';
+import { buildSearchText, compileSearchRegExp, findTextMatches } from '../utils/textSearch';
 
 export interface SearchResult {
   pageNumber: number;
   matchIndex: number;
   textContent: string;
+  matchedText?: string;
+  start?: number;
+  end?: number;
 }
 
 export interface SearchOptions {
   caseSensitive: boolean;
   wholeWord: boolean;
+  regex?: boolean;
 }
 
 interface SearchState {
@@ -42,6 +46,7 @@ export const useSearchStore = create<SearchState>((set, get) => ({
   options: {
     caseSensitive: false,
     wholeWord: false,
+    regex: false,
   },
 
   setQuery: (query) => set({ query, results: [], currentResultIndex: -1, isSearching: Boolean(query) }),
@@ -113,13 +118,19 @@ export async function searchDocument(
   const checkCancelled = () => { if (signal?.aborted) throw new DOMException('Search cancelled.', 'AbortError'); };
   checkCancelled();
   if (!query) return [];
+  const compiled = compileSearchRegExp(query, options);
+  if (compiled.error) throw new Error(`Invalid regular expression: ${compiled.error}`);
   const results: SearchResult[] = [];
   for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
     checkCancelled();
     const text = await cachedPageText(document, pageNumber, signal);
     checkCancelled();
     findTextMatches(text, query, options).forEach((match, matchIndex) => {
-      results.push({ pageNumber, matchIndex, textContent: text.substring(Math.max(0, match.start - 20), Math.min(text.length, match.end + 20)) });
+      results.push({
+        pageNumber,
+        matchIndex,
+        textContent: text.substring(Math.max(0, match.start - 20), Math.min(text.length, match.end + 20)),
+      });
     });
   }
   return results;

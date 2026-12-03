@@ -1,0 +1,136 @@
+.attachments-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: 0.8125rem;
+  color: var(--gray-12);
+}
+
+.attachments-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--gray-5);
+}
+
+.attachments-panel-count {
+  font-weight: 600;
+  font-size: 0.78rem;
+  color: var(--gray-11);
+}
+
+.attachments-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.74rem;
+  border-radius: 5px;
+  border: 1px solid var(--gray-6);
+  background: var(--gray-2);
+  color: var(--gray-12);
+  cursor: pointer;
+}
+
+.attachments-add-btn:hover:not(:disabled) {
+  background: var(--gray-4);
+}
+
+.attachments-add-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.attachments-panel-error {
+  margin: 0.5rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 6px;
+  background: var(--red-3);
+  color: var(--red-11);
+  font-size: 0.76rem;
+}
+
+.attachments-panel-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.attachments-panel-empty {
+  padding: 1.5rem 0.75rem;
+  text-align: center;
+  color: var(--gray-10);
+  font-size: 0.8rem;
+}
+
+.attachment-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.45rem 0.5rem;
+  border: 1px solid var(--gray-5);
+  border-radius: 7px;
+  background: var(--color-panel-solid);
+}
+
+.attachment-item-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.attachment-item-name {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 500;
+  overflow: hidden;
+}
+
+.attachment-item-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-item-meta {
+  font-size: 0.72rem;
+  color: var(--gray-10);
+  margin-top: 0.15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-item-actions {
+  display: flex;
+  gap: 0.2rem;
+  flex-shrink: 0;
+}
+
+.attachment-item-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--gray-6);
+  border-radius: 5px;
+  background: var(--gray-2);
+  color: var(--gray-12);
+  cursor: pointer;
+}
+
+.attachment-item-actions button:hover:not(:disabled) {
+  background: var(--gray-4);
+}
+
+.attachment-item-actions button.danger:hover:not(:disabled) {
+  background: var(--red-3);
+  border-color: var(--red-7);
+  color: var(--red-11);
+}

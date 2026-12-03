@@ -1,0 +1,142 @@
+.page-layout-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--gray-7);
+  border-radius: 12px;
+  background: var(--gray-2);
+  color: var(--gray-12);
+  box-shadow: 0 16px 60px rgba(0, 0, 0, 0.35);
+}
+
+.page-layout-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.page-layout-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.page-layout-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--gray-5);
+}
+
+.page-layout-dialog h2 { margin: 0; font-size: 19px; }
+.page-layout-dialog header p { margin: 4px 0 0; font-size: 12.5px; color: var(--gray-11); }
+
+.page-layout-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--gray-5);
+  background: var(--gray-3);
+}
+
+.page-layout-body {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+
+.page-layout-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-layout-fieldset label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.page-layout-fieldset select,
+.page-layout-fieldset input:not([type="checkbox"]):not([type="range"]) {
+  padding: 7px 9px;
+  border: 1px solid var(--gray-7);
+  border-radius: 6px;
+  background: var(--gray-1);
+  color: var(--gray-12);
+  font-size: 13px;
+}
+
+.page-layout-range {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.page-layout-range input {
+  flex: 1;
+}
+
+.page-layout-check {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  cursor: pointer;
+}
+
+.page-layout-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--gray-11);
+}
+
+.page-layout-progress progress {
+  width: 100%;
+}
+
+.page-layout-error {
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--red-3);
+  color: var(--red-11);
+  font-size: 13px;
+}
+
+.page-layout-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--gray-5);
+}
+
+.page-layout-dialog button {
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gray-7);
+  background: var(--gray-3);
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.page-layout-dialog button[aria-selected="true"],
+.page-layout-dialog .page-layout-primary {
+  background: var(--blue-9);
+  border-color: var(--blue-9);
+  color: #fff;
+}
+
+.page-layout-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

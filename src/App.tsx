@@ -32,6 +32,13 @@ import { CombinedToolbar, type PendingImageData } from './components/Toolbar/Com
 import { PDFViewer, type LinkDestination } from './components/PDFViewer/PDFViewer';
 import { ThumbnailPanel } from './components/Sidebar/ThumbnailPanel';
 import { OutlinePanel } from './components/Sidebar/OutlinePanel';
+import { AnnotationsPanel } from './components/Sidebar/AnnotationsPanel';
+import { AttachmentsPanel } from './components/Sidebar/AttachmentsPanel';
+import { DocumentTabBar } from './components/Toolbar/DocumentTabBar';
+import { useTabStore } from './store/tabStore';
+import { captureSessionState } from './store/documentSession';
+import { useMeasurementStore } from './store/measurementStore';
+import { registerLaunchQueueFileHandler } from './utils/pwa';
 import { StickyNoteEditor } from './components/Annotations/StickyNoteEditor';
 import { SearchDialog } from './components/Dialogs/SearchDialog';
 import { GoToPageDialog } from './components/Dialogs/GoToPageDialog';
@@ -99,6 +106,12 @@ const UpdateHistoryDialog = lazy(() => import('./components/Dialogs/UpdateHistor
 const PDFLinksDialog = lazy(() => import('./components/Dialogs/PDFLinksDialog'));
 const PDFBookmarksDialog = lazy(() => import('./components/Dialogs/PDFBookmarksDialog'));
 const SignatureDialog = lazy(() => import('./components/Dialogs/SignatureDialog'));
+const PrintDialog = lazy(() => import('./components/Dialogs/PrintDialog'));
+const ComparePDFDialog = lazy(() => import('./components/Dialogs/ComparePDFDialog'));
+const ExportTextDialog = lazy(() => import('./components/Dialogs/ExportTextDialog'));
+const PageLayoutDialog = lazy(() => import('./components/Dialogs/PageLayoutDialog'));
+const BatchProcessDialog = lazy(() => import('./components/Dialogs/BatchProcessDialog'));
+const DigitalSignatureDialog = lazy(() => import('./components/Dialogs/DigitalSignatureDialog'));
 
 async function prepareFormDesignPDF(data: ArrayBuffer, workspace: WorkspaceSnapshot) {
   const content = await applyWorkspaceContent(data, workspace);
@@ -109,7 +122,7 @@ async function applyWorkspaceFormValues(data: ArrayBuffer, workspace: WorkspaceS
   return new Uint8Array(await applyCurrentWorkspaceFormValues(data, workspace)).buffer;
 }
 
-type SidebarTab = 'thumbnails' | 'outline';
+type SidebarTab = 'thumbnails' | 'outline' | 'annotations' | 'attachments';
 
 function App() {
   useLocale();
@@ -169,6 +182,13 @@ function App() {
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const bookmarksApply = useRef<((tree: PDFBookmarkDraft[], signal: AbortSignal, onCommit: () => void) => Promise<void>) | null>(null);
   const [signatureSession, setSignatureSession] = useState<{ document: object; version: number } | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [exportTextOpen, setExportTextOpen] = useState(false);
+  const [pageLayoutOpen, setPageLayoutOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [digitalSigOpen, setDigitalSigOpen] = useState(false);
+  const [regionOCRActive, setRegionOCRActive] = useState(false);
   // Pending images waiting to be placed on the PDF
   const [pendingImages, setPendingImages] = useState<PendingImageData[]>([]);
   const mainRef = useRef<HTMLElement>(null);
@@ -271,12 +291,31 @@ function App() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [document]);
 
-  const openFileDirect = useCallback(async (file: File, handle?: PDFFileHandle) => {
+  const syncActiveTabSnapshot = useCallback(async () => {
+    const activeTabId = useTabStore.getState().activeTabId;
+    if (!activeTabId || !useDocumentStore.getState().document) return;
+    commitPendingEditors();
+    const stored = await readActivePDF();
+    if (!stored) return;
+    useTabStore.getState().updateTabSnapshot(activeTabId, {
+      fileName: outputFileName ?? stored.fileName,
+      data: stored.data.slice(0),
+      session: captureSessionState(),
+      isDirty: useDocumentSaveStore.getState().isDirty,
+      fileHandle: fileHandle.current,
+    });
+  }, [outputFileName]);
+
+  const openFileDirect = useCallback(async (file: File, handle?: PDFFileHandle, openInNewTab = false) => {
     pendingMergeOpen.current = null;
+    if (openInNewTab) await syncActiveTabSnapshot();
     if (await loadFromFile(file)) {
       fileHandle.current = handle;
       setOutputFileName(file.name);
       usePageCropStore.getState().cancel();
+      useMeasurementStore.getState().clearAllMeasurements();
+      useMeasurementStore.getState().setTool('none');
+      setRegionOCRActive(false);
       setSelectedPages([]);
       setPageManagementAction(null);
       setPendingImages([]);
@@ -293,15 +332,32 @@ function App() {
       setCompressPDFOpen(false);
       setTextLayoutBlockId(null);
       setTextCheckOpen(false);
+      setPrintOpen(false);
+      setCompareOpen(false);
+      setExportTextOpen(false);
+      setPageLayoutOpen(false);
+      setDigitalSigOpen(false);
       textLayoutCommit.current = null;
       setLinksOpen(false);
       setBookmarksOpen(false); bookmarksApply.current = null; setSignatureSession(null);
       linksApply.current = null;
       setCleanDocumentOpen(false);
+      const stored = await readActivePDF();
+      if (stored) {
+        const currentTabId = openInNewTab ? undefined : useTabStore.getState().activeTabId ?? undefined;
+        useTabStore.getState().openOrFocusTab({
+          id: currentTabId,
+          fileName: file.name,
+          data: stored.data.slice(0),
+          session: captureSessionState(),
+          isDirty: false,
+          fileHandle: handle,
+        });
+      }
       return true;
     }
     return false;
-  }, [loadFromFile]);
+  }, [loadFromFile, syncActiveTabSnapshot]);
 
   const handleOpenFile = useCallback(async (file: File, handle?: PDFFileHandle, generated = false) => {
     if (saving.current) return false;
@@ -313,6 +369,76 @@ function App() {
     if (opened && generated) markDocumentUnsaved();
     return opened;
   }, [openFileDirect]);
+
+  const handleSwitchTab = useCallback(async (targetTabId: string) => {
+    if (saving.current || isLoading) return;
+    const target = useTabStore.getState().tabs.find(tab => tab.id === targetTabId);
+    if (!target || targetTabId === useTabStore.getState().activeTabId) return;
+    await syncActiveTabSnapshot();
+    const freshTarget = useTabStore.getState().tabs.find(tab => tab.id === targetTabId);
+    if (!freshTarget) return;
+    const file = new File([freshTarget.data.slice(0)], freshTarget.fileName, { type: 'application/pdf' });
+    useTabStore.getState().setActiveTabId(targetTabId);
+    if (await loadFromFile(file, {
+      preserveState: true,
+      workspace: freshTarget.session.workspace,
+      history: freshTarget.session.history,
+    })) {
+      fileHandle.current = freshTarget.fileHandle;
+      setOutputFileName(freshTarget.fileName);
+      if (freshTarget.isDirty) markDocumentUnsaved();
+      setSelectedPages([]);
+      setRegionOCRActive(false);
+    }
+  }, [isLoading, loadFromFile, syncActiveTabSnapshot]);
+
+  const handleOpenNewTab = useCallback(() => {
+    const input = window.document.createElement('input');
+    input.type = 'file';
+    input.accept = '.pdf,application/pdf';
+    input.onchange = async event => {
+      const file = (event.target as HTMLInputElement).files?.[0];
+      if (file) await openFileDirect(file, undefined, true);
+    };
+    input.click();
+  }, [openFileDirect]);
+
+  const handleDropPagesOnTab = useCallback(async (targetTabId: string, sourcePages: number[]) => {
+    if (!sourcePages.length) return;
+    const target = useTabStore.getState().tabs.find(tab => tab.id === targetTabId);
+    if (!target) return;
+    try {
+      const stored = await readActivePDF();
+      if (!stored) return;
+      const [extracted] = await splitPDF(stored.data, { mode: 'extract-pages', pages: sourcePages });
+      const merged = await insertPagesFromPDF(target.data, new Uint8Array(extracted).buffer, 0);
+      useTabStore.getState().updateTabSnapshot(targetTabId, {
+        data: new Uint8Array(merged).buffer,
+        isDirty: true,
+      });
+      showAppNotice(t('tabs.pagesCopied', { count: sourcePages.length, fileName: target.fileName }));
+    } catch (cause) {
+      useDocumentStore.getState().setError(cause instanceof Error ? cause.message : t('tabs.pagesCopyError'));
+    }
+  }, []);
+
+  // Keep active tab dirty indicator synchronized
+  useEffect(() => {
+    const activeTabId = useTabStore.getState().activeTabId;
+    if (activeTabId) {
+      useTabStore.getState().updateTabSnapshot(activeTabId, {
+        isDirty: hasUnsavedChanges,
+        ...(outputFileName ? { fileName: outputFileName } : {}),
+      });
+    }
+  }, [hasUnsavedChanges, outputFileName]);
+
+  // Register OS file_handlers launchQueue for installed PWA
+  useEffect(() => {
+    registerLaunchQueueFileHandler(async (file, handle) => {
+      await handleOpenFile(file, handle);
+    });
+  }, [handleOpenFile]);
 
   const handleOpenFromPicker = useCallback(async () => {
     if (saving.current) return;
@@ -1062,6 +1188,10 @@ function App() {
     pendingMergeOpen.current = null;
     if (await closeDocument()) {
       fileHandle.current = undefined; setOutputFileName(undefined); setPendingOpen(null); usePageCropStore.getState().cancel();
+      useMeasurementStore.getState().clearAllMeasurements();
+      useMeasurementStore.getState().setTool('none');
+      useTabStore.getState().clearTabs();
+      setRegionOCRActive(false);
       setSelectedPages([]);
       setPageManagementAction(null);
       setPendingImages([]);
@@ -1077,6 +1207,11 @@ function App() {
       setCompressPDFOpen(false);
       setTextLayoutBlockId(null);
       setTextCheckOpen(false);
+      setPrintOpen(false);
+      setCompareOpen(false);
+      setExportTextOpen(false);
+      setPageLayoutOpen(false);
+      setDigitalSigOpen(false);
       textLayoutCommit.current = null;
       setHighlightDest(null);
       setLinksOpen(false);
@@ -1084,6 +1219,66 @@ function App() {
       linksApply.current = null;
     }
   }, [closeDocument]);
+
+  const handleCloseTab = useCallback(async (tabId: string) => {
+    const state = useTabStore.getState();
+    const target = state.tabs.find(t => t.id === tabId);
+    if (!target) return;
+    if (target.isDirty) {
+      const ok = await appConfirm({
+        title: t('tabs.close'),
+        message: t('tabs.closeDirtyConfirm', { fileName: target.fileName }),
+        confirmLabel: t('m.close.bbfa77'),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    const wasActive = state.activeTabId === tabId;
+    const nextTab = useTabStore.getState().removeTab(tabId);
+    if (!wasActive) return;
+    if (!nextTab) {
+      await handleCloseDocument();
+      return;
+    }
+    const file = new File([nextTab.data.slice(0)], nextTab.fileName, { type: 'application/pdf' });
+    if (await loadFromFile(file, {
+      preserveState: true,
+      workspace: nextTab.session.workspace,
+      history: nextTab.session.history,
+    })) {
+      fileHandle.current = nextTab.fileHandle;
+      setOutputFileName(nextTab.fileName);
+      if (nextTab.isDirty) markDocumentUnsaved();
+    }
+  }, [handleCloseDocument, loadFromFile]);
+
+  const preparePrintPDF = useCallback(async (includeAnnotations: boolean, signal: AbortSignal) => {
+    if (includeAnnotations) {
+      const { data } = await prepareExport(signal);
+      return new Uint8Array(data).buffer;
+    }
+    const stored = await readActivePDF();
+    if (!stored) throw new Error('No document is open');
+    return stored.data.slice(0);
+  }, [prepareExport]);
+
+  const readDigitalSignaturePDF = useCallback(async () => {
+    const stored = await readActivePDF();
+    if (!stored) throw new Error('No document is open');
+    return { data: stored.data.slice(0), fileName: outputFileName ?? stored.fileName };
+  }, [outputFileName]);
+
+  const applyPageLayout = useCallback(async (
+    label: string,
+    transform: (data: ArrayBuffer, signal: AbortSignal) => Promise<Uint8Array>,
+  ) => {
+    const controller = new AbortController();
+    await runOperation(label, async ({ data, workspace }) => {
+      const prepared = await applyWorkspaceContent(data, workspace);
+      const updated = await transform(new Uint8Array(prepared).buffer, controller.signal);
+      return { data: updated, workspace: createWorkspace() };
+    });
+  }, [runOperation]);
 
   const requestCloseDocument = useCallback(() => {
     if (saving.current) return;
@@ -1247,6 +1442,14 @@ function App() {
           setGoToPageOpen(true);
         }
         return;
+      }
+
+      if (isMod && event.key.toLowerCase() === 'p') {
+        if (document) {
+          event.preventDefault();
+          setPrintOpen(true);
+          return;
+        }
       }
 
       // Undo: Ctrl+Z / Cmd+Z
@@ -1461,7 +1664,7 @@ function App() {
           sidebarOpen={sidebarOpen}
           onOpenFile={handleOpenFile}
           onExport={handleExport}
-          onSave={handleSave} onSaveAs={handleSaveAs} onOpenFileFromPicker={handleOpenFromPicker} isSaving={isSaving}
+          onSave={handleSave} onSaveAs={handleSaveAs} onPrint={() => setPrintOpen(true)} onOpenFileFromPicker={handleOpenFromPicker} isSaving={isSaving}
           fileNameOverride={outputFileName} hasUnsavedChanges={hasUnsavedChanges}
           onCreatePDF={() => setCreatePDFOpen(true)}
           onExportPages={() => setExportPagesOpen('all')}
@@ -1478,6 +1681,15 @@ function App() {
           onSetViewMode={setViewMode}
           onToggleSearch={toggleSearch}
           hasDocument={!!document && !isLoading}
+        />
+
+        {/* Multi-Document Tab Bar */}
+        <DocumentTabBar
+          disabled={isLoading || isSaving}
+          onSelectTab={id => void handleSwitchTab(id)}
+          onCloseTab={id => void handleCloseTab(id)}
+          onOpenNewTab={handleOpenNewTab}
+          onDropPagesOnTab={(targetId, pages) => void handleDropPagesOnTab(targetId, pages)}
         />
 
         {/* Combined Toolbar - Page Operations & Annotations */}
@@ -1515,6 +1727,8 @@ function App() {
           onEncryptExport={() => setEncryptDialogOpen(true)}
           onDocumentProperties={() => setPropertiesOpen(true)}
           onOCR={() => setOCROpen(true)}
+          onRegionOCR={() => setRegionOCRActive(active => !active)}
+          regionOCRActive={regionOCRActive}
           onPageDecorations={() => setPageDecorationsOpen(true)}
           onCompressPDF={() => setCompressPDFOpen(true)}
           onManageLinks={() => setLinksOpen(true)}
@@ -1524,6 +1738,12 @@ function App() {
           onExportPages={() => setExportPagesOpen('all')}
           onPDFToImages={() => setExportPagesOpen('images')}
           onSignature={() => { if (document) setSignatureSession({ document, version: documentVersion }); }}
+          onPrint={() => setPrintOpen(true)}
+          onComparePDF={() => setCompareOpen(true)}
+          onExportText={() => setExportTextOpen(true)}
+          onPageLayout={() => setPageLayoutOpen(true)}
+          onBatchProcess={() => setBatchOpen(true)}
+          onDigitalSignature={() => setDigitalSigOpen(true)}
           onCleanDocument={() => setCleanDocumentOpen(true)}
           isBusy={isLoading}
           onInsertImage={handleInsertImage}
@@ -1574,6 +1794,22 @@ function App() {
                   aria-controls="outline-panel"
                 >
                   {t("m.bookmarks.ca3cdd")}</button>
+                <button
+                  className={`sidebar-tab ${sidebarTab === 'annotations' ? 'active' : ''}`}
+                  onClick={() => setSidebarTab('annotations')}
+                  role="tab"
+                  aria-selected={sidebarTab === 'annotations'}
+                  aria-controls="annotations-panel"
+                >
+                  {t('sidebar.annotations')}</button>
+                <button
+                  className={`sidebar-tab ${sidebarTab === 'attachments' ? 'active' : ''}`}
+                  onClick={() => setSidebarTab('attachments')}
+                  role="tab"
+                  aria-selected={sidebarTab === 'attachments'}
+                  aria-controls="attachments-panel"
+                >
+                  {t('sidebar.attachments')}</button>
               </div>
               <div className="sidebar-content">
                 {sidebarTab === 'thumbnails' && (
@@ -1596,6 +1832,24 @@ function App() {
                       onNavigate={handleLinkClick}
                       onManage={() => setBookmarksOpen(true)}
                       manageDisabled={isLoading}
+                    />
+                  </div>
+                )}
+                {sidebarTab === 'annotations' && (
+                  <div id="annotations-panel" role="tabpanel" aria-label={t('sidebar.annotations')}>
+                    <AnnotationsPanel
+                      fileName={outputFileName ?? useDocumentSessionStore.getState().active?.fileName}
+                      onNavigateToPage={goToPage}
+                    />
+                  </div>
+                )}
+                {sidebarTab === 'attachments' && (
+                  <div id="attachments-panel" role="tabpanel" aria-label={t('sidebar.attachments')}>
+                    <AttachmentsPanel
+                      revision={documentVersion}
+                      disabled={isLoading}
+                      readPDF={readPropertiesPDF}
+                      onApply={applyProperties}
                     />
                   </div>
                 )}
@@ -1738,6 +1992,8 @@ function App() {
                     setCurrentTool('select');
                   }
                 }}
+                regionOCRActive={regionOCRActive}
+                onExitRegionOCR={() => setRegionOCRActive(false)}
               />
             )}
           </main>
@@ -1793,6 +2049,16 @@ function App() {
         {document && textLayoutBlockId && <Suspense fallback={<div role="status">{t("m.loading.text.layout.f422e8")}</div>}><TextLayoutDialog documentKey={getOriginalDocument()} revision={documentVersion} blockId={textLayoutBlockId}
           readPDF={readTextLayoutPDF} onSave={saveTextLayout} onClose={closeTextLayout} /></Suspense>}
         {document && textCheckOpen && <Suspense fallback={<div role="status">{t('text.check.running')}</div>}><TextCheckDialog key={documentVersion} pdf={document} revision={documentVersion} onClose={() => setTextCheckOpen(false)} onLocate={locateTextIssue} /></Suspense>}
+        {document && printOpen && <Suspense fallback={<div role="status">{t('m.loading.b04ba4')}</div>}><PrintDialog totalPages={navigation.totalPages} currentPage={navigation.currentPage}
+          preparePDF={preparePrintPDF} onClose={() => setPrintOpen(false)} /></Suspense>}
+        {document && compareOpen && <Suspense fallback={<div role="status">{t('m.loading.b04ba4')}</div>}><ComparePDFDialog currentFileName={outputFileName ?? useDocumentSessionStore.getState().active?.fileName ?? 'document.pdf'}
+          readCurrentPDF={prepareExport} onClose={() => setCompareOpen(false)} /></Suspense>}
+        {document && exportTextOpen && <Suspense fallback={<div role="status">{t('m.loading.b04ba4')}</div>}><ExportTextDialog totalPages={navigation.totalPages} currentPage={navigation.currentPage}
+          readPDF={prepareExport} onClose={() => setExportTextOpen(false)} /></Suspense>}
+        {document && pageLayoutOpen && <Suspense fallback={<div role="status">{t('m.loading.b04ba4')}</div>}><PageLayoutDialog totalPages={navigation.totalPages} currentPage={navigation.currentPage}
+          onApply={applyPageLayout} onClose={() => setPageLayoutOpen(false)} /></Suspense>}
+        {batchOpen && <Suspense fallback={<div role="status">{t('m.loading.b04ba4')}</div>}><BatchProcessDialog onClose={() => setBatchOpen(false)} /></Suspense>}
+        {document && digitalSigOpen && <Suspense fallback={<div role="status">{t('m.loading.b04ba4')}</div>}><DigitalSignatureDialog readPDF={readDigitalSignaturePDF} onClose={() => setDigitalSigOpen(false)} /></Suspense>}
         {document && encryptDialogOpen && (
           <EncryptDialog preparePDF={prepareExport} onClose={() => setEncryptDialogOpen(false)} />
         )}

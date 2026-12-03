@@ -14,7 +14,8 @@ import './CombinedToolbar.css';
 import { translateMessage, translateError, useLocale , t } from '../../i18n';
 import { useUIStore } from '../../store/uiStore';
 import { ToolButton, type WorkspaceCommand } from '../Workspace/ToolButton';
-import { Copy, Replace, Crop, House, Type, ImagePlus, Image as ImageIcon, Highlighter, Underline, Strikethrough, Pencil, Move, MoveUpRight, Minus, RectangleHorizontal, Circle, StickyNote, Stamp, MousePointer2, Hand, Files, Scissors, RotateCcw, RotateCw, Rotate3D, Trash2, FilePlus2, FileInput, FileOutput, ScanText, FileImage, FileDown, FilePenLine, Signature, FileJson, ListRestart, Layers, ShieldCheck, Eraser, EyeOff, FileKey2, Settings2, Link, BookMarked, Paintbrush, Undo2, Redo2, Check, LayoutGrid, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
+import { Copy, Replace, Crop, House, Type, ImagePlus, Image as ImageIcon, Highlighter, Underline, Strikethrough, Pencil, Move, MoveUpRight, Minus, RectangleHorizontal, Circle, StickyNote, Stamp, MousePointer2, Hand, Files, Scissors, RotateCcw, RotateCw, Rotate3D, Trash2, FilePlus2, FileInput, FileOutput, ScanText, FileImage, FileDown, FilePenLine, Signature, FileJson, ListRestart, Layers, ShieldCheck, Eraser, EyeOff, FileKey2, Settings2, Link, BookMarked, Paintbrush, Undo2, Redo2, Check, LayoutGrid, ChevronDown, SlidersHorizontal, X, Printer, GitCompare, FileCode2, LayoutPanelTop, FolderArchive, Ruler, Grid3X3, KeyRound, ScanSearch } from 'lucide-react';
+import { useMeasurementStore, type MeasurementUnit } from '../../store/measurementStore';
 
 import { readInsertImage, type PendingImageData } from '../../utils/readInsertImage';
 export type { PendingImageData } from '../../utils/readInsertImage';
@@ -49,6 +50,8 @@ interface CombinedToolbarProps {
   onEncryptExport?: () => void;
   onDocumentProperties?: () => void;
   onOCR?: () => void;
+  onRegionOCR?: () => void;
+  regionOCRActive?: boolean;
   onPageDecorations?: () => void;
   onCleanDocument?: () => void;
   onCompressPDF?: () => void;
@@ -56,6 +59,12 @@ interface CombinedToolbarProps {
   onManageBookmarks?: () => void;
   onCheckText?: () => void;
   onSignature?: () => void;
+  onPrint?: () => void;
+  onComparePDF?: () => void;
+  onExportText?: () => void;
+  onPageLayout?: () => void;
+  onBatchProcess?: () => void;
+  onDigitalSignature?: () => void;
   canResetToOriginal: boolean;
   // Form actions
   onExportFormData?: (format: 'json' | 'fdf' | 'xfdf') => void;
@@ -100,6 +109,8 @@ export function CombinedToolbar({
   onEncryptExport,
   onDocumentProperties,
   onOCR,
+  onRegionOCR,
+  regionOCRActive = false,
   onPageDecorations,
   onCleanDocument,
   onCompressPDF,
@@ -107,6 +118,12 @@ export function CombinedToolbar({
   onManageBookmarks,
   onCheckText,
   onSignature,
+  onPrint,
+  onComparePDF,
+  onExportText,
+  onPageLayout,
+  onBatchProcess,
+  onDigitalSignature,
   canResetToOriginal,
   onExportFormData,
   onImportFormData,
@@ -373,8 +390,27 @@ export function CombinedToolbar({
   };
 
   const { workspace, setWorkspace, inspectorOpen, setInspectorOpen } = useUIStore();
+  const {
+    tool: measureTool,
+    unit: measureUnit,
+    scaleRatio: measureScale,
+    showRulers,
+    showGrid,
+    snapToGrid,
+    setTool: setMeasureTool,
+    setUnit: setMeasureUnit,
+    setScaleRatio: setMeasureScale,
+    toggleRulers,
+    toggleGrid,
+    toggleSnapToGrid,
+    clearAllMeasurements,
+  } = useMeasurementStore();
   const changeWorkspace = (next: typeof workspace) => {
-    commitPendingEditors(); closeMenus(); setEditingMode('none'); setCurrentTool('select'); setWorkspace(next);
+    commitPendingEditors(); closeMenus(); setEditingMode('none'); setCurrentTool('select'); setMeasureTool('none'); setWorkspace(next);
+  };
+  const toggleMeasureTool = (next: 'distance' | 'perimeter' | 'area') => {
+    commitPendingEditors(); closeMenus(); setEditingMode('none'); setCurrentTool('select');
+    setMeasureTool(measureTool === next ? 'none' : next);
   };
   const command = (id: string, label: string, shortLabel: string, group: string, icon: WorkspaceCommand['icon'], run: WorkspaceCommand['run'], enabled = hasDocument, active?: boolean, danger = false): WorkspaceCommand => ({ id, label: translateMessage(label), shortLabel: translateMessage(shortLabel), group, icon, run, disabled: !enabled || isBusy, active, danger });
   const commands: WorkspaceCommand[] = [
@@ -386,12 +422,17 @@ export function CombinedToolbar({
     command('bookmarks', t("m.bookmarks.ffd34e"), t("m.bookmarks.ca3cdd"), 'Edit', BookMarked, () => onManageBookmarks?.(), hasDocument && !!onManageBookmarks),
     command('check-text', t('text.check.title'), t('text.check.title'), 'Edit', ScanText, () => onCheckText?.(), hasDocument && !!onCheckText),
     command('appearance', t("m.watermarks.headers.backgrounds.bb98b0"), t("m.page.appearance.ed9e8a"), 'Edit', Paintbrush, () => onPageDecorations?.(), hasDocument && !!onPageDecorations),
+    command('measure-distance', t('measure.distance'), t('measure.distance'), 'Edit', Ruler, () => toggleMeasureTool('distance'), hasDocument, measureTool === 'distance'),
+    command('measure-area', t('measure.area'), t('measure.area'), 'Edit', Ruler, () => toggleMeasureTool('area'), hasDocument, measureTool === 'area'),
+    command('toggle-rulers', t('measure.rulers'), t('measure.rulers'), 'Edit', Ruler, toggleRulers, hasDocument, showRulers),
+    command('toggle-grid', t('measure.grid'), t('measure.grid'), 'Edit', Grid3X3, toggleGrid, hasDocument, showGrid),
     command('merge', t("m.merge.pdfs.6471ae"), t("m.merge.ea8f0d"), 'Organize', Files, () => onMerge(), true),
     command('split', t("m.split.pdf.9c654c"), t("m.split.fc8230"), 'Organize', Scissors, () => onSplit()),
     command('extract-pages', t('pages.extract.title'), t('pages.extract.title'), 'Organize', FileOutput, () => onManagePages?.('extract'), hasDocument && !!onManagePages),
     command('duplicate-pages', t('pages.duplicate.title'), t('pages.duplicate.title'), 'Organize', Copy, () => onManagePages?.('duplicate'), hasDocument && !!onManagePages),
     command('replace-pages', t('pages.replace.title'), t('pages.replace.title'), 'Organize', Replace, () => onManagePages?.('replace'), hasDocument && !!onManagePages),
     command('crop-pages', t('pages.crop.title'), t('pages.crop.title'), 'Organize', Crop, () => onManagePages?.('crop'), hasDocument && !!onManagePages),
+    command('page-layout', t('pageLayout.tool'), t('pageLayout.tool'), 'Organize', LayoutPanelTop, () => onPageLayout?.(), hasDocument && !!onPageLayout),
     command('rotate-left', t("m.rotate.pages.left.8402cf"), t("m.rotate.left.6f72f3"), 'Organize', RotateCcw, handleRotateCCW),
     command('rotate-right', t("m.rotate.pages.right.58a421"), t("m.rotate.right.b75f23"), 'Organize', RotateCw, handleRotateCW),
     command('rotate-180', t("m.rotate.pages.180.85a24e"), t("m.rotate.180.8c8d54"), 'Organize', Rotate3D, handleRotate180),
@@ -403,9 +444,13 @@ export function CombinedToolbar({
     command('pdf-after', t("m.insert.pdf.after.282440"), t("m.insert.pdf.after.282440"), 'Organize', FileInput, handleInsertFromFileAfter),
     command('create-pdf', t("m.create.pdf.from.images.74adad"), t("m.images.to.pdf.9710a6"), 'Convert', FileImage, () => onCreatePDF?.(), !!onCreatePDF),
     command('pdf-to-images', t('pdf.images.title'), t('pdf.images.title'), 'Convert', FileImage, () => onPDFToImages?.(), hasDocument && !!onPDFToImages),
+    command('export-text', t('textExport.tool'), t('textExport.tool'), 'Convert', FileCode2, () => onExportText?.(), hasDocument && !!onExportText),
     command('export-pages', t("m.export.pages.8f8203"), t("m.export.pages.93a12e"), 'Convert', FileOutput, () => onExportPages?.(), hasDocument && !!onExportPages),
     command('ocr', t("m.scan.ocr.5304f2"), t("m.recognize.text.7f8640"), 'Convert', ScanText, () => onOCR?.(), hasDocument && !!onOCR),
+    command('region-ocr', t('ocr.region.tool'), t('ocr.region.tool'), 'Convert', ScanSearch, () => onRegionOCR?.(), hasDocument && !!onRegionOCR, regionOCRActive),
     command('compress', t("m.compress.pdf.2ae903"), t("m.compress.pdf.c81566"), 'Convert', FileDown, () => onCompressPDF?.(), hasDocument && !!onCompressPDF),
+    command('batch-process', t('batch.tool'), t('batch.tool'), 'Convert', FolderArchive, () => onBatchProcess?.(), !!onBatchProcess),
+    command('compare', t('compare.tool'), t('compare.tool'), 'Convert', GitCompare, () => onComparePDF?.(), hasDocument && !!onComparePDF),
     command('form-designer', t("m.design.form.b154f0"), t("m.form.designer.e0fd9d"), 'Forms & Sign', FilePenLine, () => onDesignForm?.(), hasDocument && !!onDesignForm),
     command('signature', t("m.signature.ee20cd"), t("m.signature.2f32be"), 'Forms & Sign', Signature, () => onSignature?.(), hasDocument && !!onSignature),
     command('form-import', t("m.import.form.data.dd132b"), t("m.import.data.d82c93"), 'Forms & Sign', FileInput, () => onImportFormData?.(), hasDocument && isFormPDF),
@@ -415,10 +460,12 @@ export function CombinedToolbar({
     command('form-reset', t("m.reset.form.values.1f87ce"), t("m.reset.values.4bfd35"), 'Forms & Sign', ListRestart, () => onResetForm?.(), hasDocument && isFormPDF && formIsDirty),
     command('form-flatten', t("m.flatten.form.make.static.9e82b8"), t("m.flatten.fields.b6e5a8"), 'Forms & Sign', Layers, () => onFlattenForm?.(), hasDocument && isFormPDF),
     command('encrypt', t("m.password.protected.export.3e1d4c"), t("m.secure.export.a5c909"), 'Protect', FileKey2, () => onEncryptExport?.(), hasDocument && !!onEncryptExport),
+    command('digital-signature', t('digsig.tool'), t('digsig.tool'), 'Protect', KeyRound, () => onDigitalSignature?.(), hasDocument && !!onDigitalSignature),
     command('mark-content', t("m.mark.content.areas.0e71a7"), t("m.mark.content.areas.0eb39f"), 'Protect', EyeOff, () => handleEditingModeChange('redact'), hasDocument, editingMode === 'redact'),
     command('remove-content', t("m.remove.selected.page.content.5a41ea"), t("m.remove.content.bff132"), 'Protect', Eraser, () => onRemoveContent?.(), hasDocument && pendingRedactions.length > 0, undefined, true),
     command('apply-marks', t("m.apply.visual.covers.23b782"), t("m.apply.marked.areas.1e16af"), 'Protect', Check, () => onApplyRedactions?.(), hasDocument && pendingRedactions.length > 0),
     command('clean', t("m.clean.document.20fbfe"), t("m.clean.document.752a0f"), 'Protect', ShieldCheck, () => onCleanDocument?.(), hasDocument && !!onCleanDocument),
+    command('print', t('print.action'), t('print.action'), 'Document', Printer, () => onPrint?.(), hasDocument && !!onPrint),
     command('properties', t("m.document.properties.attachments.e8ebbd"), t("m.properties.bc6c88"), 'Document', Settings2, () => onDocumentProperties?.(), hasDocument && !!onDocumentProperties),
     command('reset', t("m.reset.to.original.9430bc"), t("m.reset.document.466f3c"), 'Document', ListRestart, onResetToOriginal, hasDocument && canResetToOriginal, undefined, true),
     command('close', t("m.close.document.5739e1"), t("m.close.document.7866c7"), 'Document', X, onCloseDocument),
@@ -453,13 +500,13 @@ export function CombinedToolbar({
       </div>
     </div>
     <div className="workspace-ribbon" id="workspace-ribbon" role="tabpanel" aria-labelledby={`workspace-${workspace}`}>
-      {workspace === 'home' && <>{group(t("m.text.images.25bcef"), ['edit-objects', 'edit-text', 'edit-images', 'insert-image'])}{group(t("m.review.sign.acf4a5"), ['highlight', 'freetext', 'signature'])}{group(t("m.document.tools.044791"), ['merge', 'split', 'ocr', 'compress'])}</>}
-      {workspace === 'edit' && <>{group(t("m.text.images.25bcef"), ['edit-objects', 'edit-text', 'edit-images', 'insert-image', 'freetext'])}{group(t("m.document.tools.044791"), ['check-text', 'links', 'bookmarks', 'appearance'])}</>}
+      {workspace === 'home' && <>{group(t("m.text.images.25bcef"), ['edit-objects', 'edit-text', 'edit-images', 'insert-image'])}{group(t("m.review.sign.acf4a5"), ['highlight', 'freetext', 'signature'])}{group(t("m.document.tools.044791"), ['merge', 'split', 'compare', 'ocr', 'compress', 'batch-process'])}</>}
+      {workspace === 'edit' && <>{group(t("m.text.images.25bcef"), ['edit-objects', 'edit-text', 'edit-images', 'insert-image', 'freetext'])}{group(t("m.document.tools.044791"), ['check-text', 'links', 'bookmarks', 'appearance'])}{group(t('measure.group'), ['measure-distance', 'measure-area', 'toggle-rulers', 'toggle-grid'])}</>}
       {workspace === 'annotate' && <>{group(t("m.markup.3d221e"), ['highlight', 'underline', 'strikeout'])}{group(t("m.draw.bfa50c"), ['ink', 'line', 'arrow', 'rectangle', 'ellipse'])}{group(t("m.notes.stamps.a8aea3"), ['sticky-note', 'freetext'])}<div className="ribbon-group"><button type="button" className="workspace-tool" disabled={!hasDocument || isBusy} title={t("m.stamp.973fc7")} onClick={() => toggleMenu('stamp')} data-toolbar-menu-trigger="stamp" aria-expanded={activeMenu === 'stamp'} aria-controls="toolbar-stamp-menu"><Stamp size={21} /><span>{t("m.stamp.973fc7")}</span></button></div></>}
-      {workspace === 'organize' && <>{group(t('pages.manage'), ['extract-pages', 'duplicate-pages', 'replace-pages', 'crop-pages'])}{group(t("m.pages.600584"), ['merge', 'split', 'rotate-left', 'rotate-right', 'rotate-180', 'delete-pages'])}{group(t("m.insert.pages.5cca93"), ['blank-before', 'blank-after', 'blank-end', 'pdf-before', 'pdf-after'])}</>}
-      {workspace === 'convert' && <>{group(t("m.create.export.ced19b"), ['create-pdf', 'pdf-to-images'])}{group(t("m.recognize.optimize.c5cdd5"), ['ocr', 'compress'])}</>}
+      {workspace === 'organize' && <>{group(t('pages.manage'), ['extract-pages', 'duplicate-pages', 'replace-pages', 'crop-pages', 'page-layout'])}{group(t("m.pages.600584"), ['merge', 'split', 'rotate-left', 'rotate-right', 'rotate-180', 'delete-pages'])}{group(t("m.insert.pages.5cca93"), ['blank-before', 'blank-after', 'blank-end', 'pdf-before', 'pdf-after'])}</>}
+      {workspace === 'convert' && <>{group(t("m.create.export.ced19b"), ['create-pdf', 'pdf-to-images', 'export-text', 'compare'])}{group(t("m.recognize.optimize.c5cdd5"), ['ocr', 'region-ocr', 'compress', 'batch-process'])}</>}
       {workspace === 'forms' && <>{group(t("m.form.tools.b442aa"), ['form-designer', 'signature'])}{group(t("m.form.data.97ee0f"), ['form-import', 'form-json', 'form-fdf', 'form-xfdf', 'form-reset', 'form-flatten'])}</>}
-      {workspace === 'protect' && <>{group(t("m.document.protection.3f11e2"), ['encrypt', 'clean'])}{group(t("m.content.removal.5f172b"), ['mark-content', 'apply-marks', 'remove-content'])}</>}
+      {workspace === 'protect' && <>{group(t("m.document.protection.3f11e2"), ['encrypt', 'digital-signature', 'clean'])}{group(t("m.content.removal.5f172b"), ['mark-content', 'apply-marks', 'remove-content'])}</>}
     </div>
       <div className="ribbon-context workspace-modebar" hidden={!hasDocument || !(hasContentEdits || editingMode === 'text' || editingMode === 'object')}>
         {(editingMode === 'text' || editingMode === 'object') && <span className="edit-mode-description">{t(editingMode === 'text' ? 'workspace.mode.paragraph' : 'workspace.mode.object')}</span>}
@@ -470,6 +517,41 @@ export function CombinedToolbar({
         </div>
         {hasDocument && (hasContentEdits || editingMode === 'text' || editingMode === 'object') && onApplyContent && <button className="toolbar-btn apply-content" disabled={!hasContentEdits} title={t('workspace.apply.help')} onClick={onApplyContent}>{t("m.apply.content.changes.ccfad2")}</button>}
       </div>
+    {hasDocument && (measureTool !== 'none' || showRulers || showGrid) && (
+      <div className="workspace-tool-options" role="group" aria-label={t('measure.group')}>
+        <button type="button" className="toolbar-btn" aria-pressed={measureTool === 'distance'} onClick={() => toggleMeasureTool('distance')}>{t('measure.distance')}</button>
+        <button type="button" className="toolbar-btn" aria-pressed={measureTool === 'perimeter'} onClick={() => toggleMeasureTool('perimeter')}>{t('measure.perimeter')}</button>
+        <button type="button" className="toolbar-btn" aria-pressed={measureTool === 'area'} onClick={() => toggleMeasureTool('area')}>{t('measure.area')}</button>
+        <label>
+          {t('measure.unit')}
+          <select value={measureUnit} onChange={e => setMeasureUnit(e.target.value as MeasurementUnit)} aria-label={t('measure.unit')}>
+            <option value="mm">{t('measure.unit.mm')}</option>
+            <option value="cm">{t('measure.unit.cm')}</option>
+            <option value="in">{t('measure.unit.in')}</option>
+            <option value="m">{t('measure.unit.m')}</option>
+            <option value="pt">{t('measure.unit.pt')}</option>
+          </select>
+        </label>
+        <label>
+          {t('measure.scale')}
+          <input
+            type="number"
+            min="0.01"
+            step="any"
+            style={{ width: 64 }}
+            value={measureScale}
+            onChange={e => setMeasureScale(Number(e.target.value))}
+            aria-label={t('measure.scale')}
+          />
+        </label>
+        <label>
+          <input type="checkbox" checked={snapToGrid} onChange={toggleSnapToGrid} />
+          {t('measure.snapGrid')}
+        </label>
+        <button type="button" className="toolbar-btn" onClick={clearAllMeasurements}>{t('measure.clear')}</button>
+        {measureTool !== 'none' && <button type="button" className="toolbar-btn" onClick={() => setMeasureTool('none')}>{t('m.done.e9b450')}</button>}
+      </div>
+    )}
     <div id="workspace-edit-feedback" />
     {hasDocument && <div className="quick-tools" role="toolbar" aria-label={t("m.quick.annotation.tools.b6b90d")}>{annotationCommands.map(item => <ToolButton key={item.id} command={item} compact />)}<button type="button" className={`workspace-tool compact ${currentTool === 'stamp' ? 'active' : ''}`} title={t("m.stamp.973fc7")} aria-label={t("m.stamp.973fc7")} disabled={isBusy} onClick={() => toggleMenu('stamp')} data-toolbar-menu-trigger="stamp" aria-expanded={activeMenu === 'stamp'} aria-controls="toolbar-stamp-menu"><Stamp size={18} /></button></div>}
     {showDocumentMenu && <div className="toolbar-menu workspace-all-tools" id="toolbar-document-menu" data-toolbar-menu="document" role="group" aria-label={t("m.all.tools.b390ab")}>{['Edit', 'Organize', 'Convert', 'Forms & Sign', 'Protect', 'Document'].map(section => <div className="all-tools-section" key={section}><h3>{translateMessage(section)}</h3>{commands.filter(item => item.group === section).map(item => <button key={item.id} type="button" disabled={item.disabled} data-command={item.id} onClick={event => { closeMenus(); item.run(event); }}><item.icon size={16} /><span>{item.label}</span></button>)}</div>)}</div>}

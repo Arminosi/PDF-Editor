@@ -3,7 +3,25 @@ import { LanguageSwitcher } from "../Workspace/LanguageSwitcher";
 import { useLocale, t } from "../../i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { PendingImageData } from '../Toolbar/CombinedToolbar';
-import { createDrawnSignature, paintSignature, readSignatureImage, SIGNATURE_LIMITS, SIGNATURE_PAD, type SignaturePoint, type SignatureStroke } from './signatureImage';
+import {
+  createDrawnSignature,
+  paintSignature,
+  readSignatureImage,
+  SIGNATURE_LIMITS,
+  SIGNATURE_PAD,
+  type SignaturePoint,
+  type SignatureStroke,
+} from './signatureImage';
+import {
+  createTypedSignature,
+  deleteSavedSignature,
+  formatSignatureDate,
+  listSavedSignatures,
+  savedSignatureToPendingImage,
+  saveSignatureToLibrary,
+  TYPED_SIGNATURE_FONTS,
+  type SavedSignature,
+} from '../../utils/signatureLibrary';
 import './SignatureDialog.css';
 
 export interface SignatureDialogProps { documentKey: unknown; revision: number; onInsert: (image: PendingImageData) => void; onClose: () => void }
@@ -20,22 +38,31 @@ function SignatureSession({ onInsert, onClose }: Pick<SignatureDialogProps, 'onI
   const dialog = useRef<HTMLDialogElement>(null), pad = useRef<HTMLCanvasElement>(null), fileInput = useRef<HTMLInputElement>(null);
   const active = useRef(true), submitted = useRef(false), upload = useRef<AbortController | null>(null), file = useRef<File | null>(null);
   const pointer = useRef<{ id: number; stroke: SignatureStroke } | null>(null);
-  const [mode, setMode] = useState<'draw' | 'upload'>('draw'), [strokes, setStrokes] = useState<SignatureStroke[]>([]), [current, setCurrent] = useState<SignatureStroke | null>(null);
+  const [mode, setMode] = useState<'draw' | 'type' | 'upload'>('draw');
+  const [strokes, setStrokes] = useState<SignatureStroke[]>([]), [current, setCurrent] = useState<SignatureStroke | null>(null);
   const [color, setColor] = useState('#111111'), [width, setWidth] = useState(3), [removeWhite, setRemoveWhite] = useState(false);
+  const [typedText, setTypedText] = useState(''), [typedFont, setTypedFont] = useState<string>(TYPED_SIGNATURE_FONTS[0].id);
+  const [includeDate, setIncludeDate] = useState(false);
+  const [saveToLibrary, setSaveToLibrary] = useState(false);
+  const [savedList, setSavedList] = useState<SavedSignature[]>([]);
   const [image, setImage] = useState<PendingImageData | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
     active.current = true;
     const element = dialog.current, previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     element?.showModal();
+    void listSavedSignatures().then(items => { if (active.current) setSavedList(items); });
     return () => { active.current = false; upload.current?.abort(); element?.close(); if (previous?.isConnected) previous.focus(); };
   }, []);
+
   useLayoutEffect(() => {
     const canvas = pad.current, context = canvas?.getContext('2d'); if (!canvas || !context) return;
     context.clearRect(0, 0, canvas.width, canvas.height); context.save(); context.scale(2, 2);
     paintSignature(context, current ? [...strokes, current] : strokes); context.restore();
   }, [strokes, current, mode]);
+
   const close = () => { active.current = false; upload.current?.abort(); onClose(); };
-  const changeMode = (value: 'draw' | 'upload') => { if (pointer.current) return; upload.current?.abort(); setBusy(false); setError(null); setMode(value); };
+  const changeMode = (value: 'draw' | 'type' | 'upload') => { if (pointer.current) return; upload.current?.abort(); setBusy(false); setError(null); setMode(value); };
   const point = (event: ReactPointerEvent): SignaturePoint => {
     const bounds = event.currentTarget.getBoundingClientRect();
     return { x: Math.max(0, Math.min(SIGNATURE_PAD.width, (event.clientX - bounds.left) * SIGNATURE_PAD.width / bounds.width)), y: Math.max(0, Math.min(SIGNATURE_PAD.height, (event.clientY - bounds.top) * SIGNATURE_PAD.height / bounds.height)) };
@@ -67,30 +94,138 @@ function SignatureSession({ onInsert, onClose }: Pick<SignatureDialogProps, 'onI
     catch (cause) { if (active.current && !request.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not read the signature image.'); }
     finally { if (active.current && !request.signal.aborted) setBusy(false); }
   };
+
   const insert = () => {
-    if (submitted.current || !active.current || busy || current || (mode === 'draw' ? !strokes.length : !image)) return;
+    const canSubmit = mode === 'draw' ? strokes.length > 0 : mode === 'type' ? typedText.trim().length > 0 : !!image;
+    if (submitted.current || !active.current || busy || current || !canSubmit) return;
     submitted.current = true;
-    try { onInsert(mode === 'draw' ? createDrawnSignature(strokes) : image!); close(); }
-    catch (cause) { submitted.current = false; setError(cause instanceof Error ? cause.message : 'Could not prepare the signature.'); }
+    try {
+      const dateStr = includeDate ? formatSignatureDate() : undefined;
+      const prepared = mode === 'draw'
+        ? createDrawnSignature(strokes, dateStr)
+        : mode === 'type'
+          ? createTypedSignature(typedText, typedFont, color, dateStr)
+          : image!;
+      if (saveToLibrary) {
+        const kind = mode === 'draw' ? 'drawn' : mode === 'type' ? 'typed' : 'uploaded';
+        void saveSignatureToLibrary(prepared, kind, mode === 'type' ? typedText.trim() : undefined);
+      }
+      onInsert(prepared);
+      close();
+    } catch (cause) {
+      submitted.current = false;
+      setError(cause instanceof Error ? cause.message : 'Could not prepare the signature.');
+    }
   };
+
+  const handleUseSaved = (saved: SavedSignature) => {
+    if (submitted.current || busy) return;
+    submitted.current = true;
+    onInsert(savedSignatureToPendingImage(saved));
+    close();
+  };
+
+  const handleDeleteSaved = async (id: string) => {
+    await deleteSavedSignature(id);
+    if (active.current) setSavedList(prev => prev.filter(item => item.id !== id));
+  };
+
+  const activeFontDef = TYPED_SIGNATURE_FONTS.find(f => f.id === typedFont) ?? TYPED_SIGNATURE_FONTS[0];
+  const primaryDisabled = busy || !!current || (mode === 'draw' ? !strokes.length : mode === 'type' ? !typedText.trim() : !image);
+
   return <dialog ref={dialog} className="signature-dialog" aria-labelledby="signature-title" onCancel={event => { event.preventDefault(); close(); }} onKeyDown={event => event.stopPropagation()}>
     <header><div><h2 id="signature-title">{t("m.signature.2f32be")}</h2><p>{t("m.draw.your.signature.or.choose.an.image.then.clic.7a54c5")}</p></div><div className="dialog-language"><LanguageSwitcher /></div><button type="button" aria-label={t("m.close.signature.affa64")} onClick={close}>×</button></header>
     <div className="signature-body">
-      <div className="signature-modes" role="group" aria-label={t("m.signature.source.57f2af")}><button type="button" aria-pressed={mode === 'draw'} disabled={!!current} onClick={() => changeMode('draw')}>{t("m.draw.bfa50c")}</button><button type="button" aria-pressed={mode === 'upload'} disabled={!!current} onClick={() => changeMode('upload')}>{t("m.upload.image.f35dec")}</button></div>
+      {savedList.length > 0 && (
+        <div className="signature-saved-section">
+          <div className="signature-saved-title">{t('signature.library.title')}</div>
+          <div className="signature-saved-list">
+            {savedList.map(saved => (
+              <div key={saved.id} className="signature-saved-card">
+                <button type="button" className="signature-saved-pick" onClick={() => handleUseSaved(saved)} title={saved.name}>
+                  <img src={saved.imageData} alt={saved.name} />
+                </button>
+                <button type="button" className="signature-saved-delete" onClick={() => void handleDeleteSaved(saved.id)} aria-label={t('m.delete.f6fdbe')} title={t('m.delete.f6fdbe')}>×</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="signature-modes" role="group" aria-label={t("m.signature.source.57f2af")}>
+        <button type="button" aria-pressed={mode === 'draw'} disabled={!!current} onClick={() => changeMode('draw')}>{t("m.draw.bfa50c")}</button>
+        <button type="button" aria-pressed={mode === 'type'} disabled={!!current} onClick={() => changeMode('type')}>{t("signature.mode.type")}</button>
+        <button type="button" aria-pressed={mode === 'upload'} disabled={!!current} onClick={() => changeMode('upload')}>{t("m.upload.image.f35dec")}</button>
+      </div>
+
       {mode === 'draw' ? <>
-        <div className="signature-tools"><label>{t("m.pen.color.7536be")}<select value={color} disabled={!!current} onChange={event => setColor(event.target.value)}><option value="#111111">{t("m.black.b406fb")}</option><option value="#174ea6">{t("m.blue.7d44bc")}</option><option value="#b91c1c">{t("m.red.cc9db3")}</option></select></label><label>{t("m.pen.width.a5b69f")}<select value={width} disabled={!!current} onChange={event => setWidth(Number(event.target.value))}><option value="2">{t("m.fine.226d7e")}</option><option value="3">{t("m.medium.d40496")}</option><option value="5">{t("m.bold.19e074")}</option></select></label><button type="button" disabled={!strokes.length || !!current} onClick={() => { setStrokes(previous => previous.slice(0, -1)); setError(null); }}>{t("m.undo.stroke.5c0ee9")}</button><button type="button" disabled={!strokes.length || !!current} onClick={() => { setStrokes([]); setError(null); }}>{t("m.clear.719ea3")}</button></div>
+        <div className="signature-tools">
+          <label>{t("m.pen.color.7536be")}<select value={color} disabled={!!current} onChange={event => setColor(event.target.value)}><option value="#111111">{t("m.black.b406fb")}</option><option value="#174ea6">{t("m.blue.7d44bc")}</option><option value="#b91c1c">{t("m.red.cc9db3")}</option></select></label>
+          <label>{t("m.pen.width.a5b69f")}<select value={width} disabled={!!current} onChange={event => setWidth(Number(event.target.value))}><option value="2">{t("m.fine.226d7e")}</option><option value="3">{t("m.medium.d40496")}</option><option value="5">{t("m.bold.19e074")}</option></select></label>
+          <button type="button" disabled={!strokes.length || !!current} onClick={() => { setStrokes(previous => previous.slice(0, -1)); setError(null); }}>{t("m.undo.stroke.5c0ee9")}</button>
+          <button type="button" disabled={!strokes.length || !!current} onClick={() => { setStrokes([]); setError(null); }}>{t("m.clear.719ea3")}</button>
+        </div>
         <canvas ref={pad} className="signature-pad" width={SIGNATURE_PAD.width * 2} height={SIGNATURE_PAD.height * 2} tabIndex={0} aria-label={t("m.draw.your.signature.01a499")} onPointerDown={begin} onPointerMove={move} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)} onLostPointerCapture={event => finish(event, true)} />
         <p className="signature-help">{t("m.use.a.mouse.pen.or.touch.empty.space.is.trimmed..f0cb18")}</p>
+      </> : mode === 'type' ? <>
+        <div className="signature-tools">
+          <label className="signature-type-input-label">
+            {t('signature.type.nameLabel')}
+            <input
+              type="text"
+              className="signature-type-input"
+              value={typedText}
+              maxLength={60}
+              onChange={event => setTypedText(event.target.value)}
+              placeholder={t('signature.type.placeholder')}
+            />
+          </label>
+          <label>
+            {t('signature.type.styleLabel')}
+            <select value={typedFont} onChange={event => setTypedFont(event.target.value)}>
+              {TYPED_SIGNATURE_FONTS.map(f => (
+                <option key={f.id} value={f.id}>{t(f.labelKey)}</option>
+              ))}
+            </select>
+          </label>
+          <label>{t("m.pen.color.7536be")}<select value={color} onChange={event => setColor(event.target.value)}><option value="#111111">{t("m.black.b406fb")}</option><option value="#174ea6">{t("m.blue.7d44bc")}</option><option value="#b91c1c">{t("m.red.cc9db3")}</option></select></label>
+        </div>
+        <div className="signature-typed-preview">
+          <span
+            style={{
+              fontFamily: activeFontDef.cssFamily,
+              fontStyle: activeFontDef.italic ? 'italic' : 'normal',
+              color,
+            }}
+          >
+            {typedText.trim() || t('signature.type.previewFallback')}
+          </span>
+          {includeDate && <span className="signature-typed-date" style={{ color }}>{formatSignatureDate()}</span>}
+        </div>
       </> : <>
         <label className="signature-upload">{t("m.signature.image.b3b945")}<input ref={fileInput} type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" onChange={event => { const selected = event.target.files?.[0]; event.target.value = ''; if (selected) void load(selected); }} /></label>
         <label className="signature-check"><input type="checkbox" checked={removeWhite} onChange={event => { setRemoveWhite(event.target.checked); if (file.current) void load(file.current, event.target.checked); }} />{t("m.remove.white.background.ddcba0")}</label>
         <p className="signature-help">{t("m.png.or.jpeg.up.to.5.mb.and.12.megapixels.the.pre.b30210")}</p>
         <div className="signature-image-preview" aria-busy={busy}>{busy ? <p role="status">{t("m.preparing.signature.970c8f")}</p> : image ? <img src={image.imageData} alt={t("m.signature.preview.48fe3c")} /> : <p>{t("m.choose.a.signature.image.to.preview.it.here.a96038")}</p>}</div>
       </>}
+
+      <div className="signature-extra-options">
+        {mode !== 'upload' && (
+          <label className="signature-check">
+            <input type="checkbox" checked={includeDate} onChange={event => setIncludeDate(event.target.checked)} />
+            {t('signature.option.includeDate')}
+          </label>
+        )}
+        <label className="signature-check">
+          <input type="checkbox" checked={saveToLibrary} onChange={event => setSaveToLibrary(event.target.checked)} />
+          {t('signature.option.saveToLibrary')}
+        </label>
+      </div>
+
       {error && <p className="signature-error" role="alert"><ErrorMessage error={error} /></p>}
       <p className="signature-help">{t("m.this.adds.a.visible.signature.image.it.does.not..6070df")}</p>
     </div>
-    <footer><button type="button" onClick={close}>{t("m.cancel.77dfd2")}</button><button type="button" className="signature-primary" disabled={busy || !!current || (mode === 'draw' ? !strokes.length : !image)} onClick={insert}>{t("m.place.signature.681560")}</button></footer>
+    <footer><button type="button" onClick={close}>{t("m.cancel.77dfd2")}</button><button type="button" className="signature-primary" disabled={primaryDisabled} onClick={insert}>{t("m.place.signature.681560")}</button></footer>
   </dialog>;
 }
 export default SignatureDialog;

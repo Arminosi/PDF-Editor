@@ -15,3 +15,10 @@
   .create-pdf-images li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 6px 8px; }
   .create-pdf-image-actions { grid-column: 2; justify-content: flex-end; }
 }
+
+.create-pdf-mode-tabs { display: flex; gap: 8px; padding: 10px 20px 0; }
+.create-pdf-mode-tabs button { padding: 6px 12px; border: 1px solid var(--gray-7); border-radius: 6px; background: var(--gray-3); color: inherit; font-size: 13px; cursor: pointer; }
+.create-pdf-mode-tabs button[aria-selected="true"] { background: var(--blue-9); border-color: var(--blue-9); color: #fff; }
+.create-pdf-text-section { display: flex; flex-direction: column; gap: 8px; }
+.create-pdf-text-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.create-pdf-textarea { width: 100%; min-height: 180px; padding: 10px; border: 1px solid var(--gray-7); border-radius: 6px; background: var(--gray-1); color: var(--gray-12); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; resize: vertical; box-sizing: border-box; }

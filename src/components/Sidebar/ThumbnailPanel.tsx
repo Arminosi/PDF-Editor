@@ -133,7 +133,7 @@ export function ThumbnailPanel({ document, currentPage, selectedPages = [], onPa
             onDragStart={event => {
               if (!onReorderPages) return;
               draggedPages.current = selectedPages.includes(thumbnail.pageNumber) ? selectedPages : [thumbnail.pageNumber];
-              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.effectAllowed = 'copyMove';
               event.dataTransfer.setData('application/x-pdf-editor-pages', JSON.stringify(draggedPages.current));
               event.stopPropagation();
             }}

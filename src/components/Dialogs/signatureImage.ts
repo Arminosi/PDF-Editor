@@ -6,6 +6,27 @@ export interface SignatureStroke { points: SignaturePoint[]; color: string; widt
 export const SIGNATURE_PAD = { width: 800, height: 260 };
 export const SIGNATURE_LIMITS = { bytes: 5 * 1024 * 1024, pixels: 12_000_000, dimension: 8192, outputDimension: 1600, points: 20_000, strokes: 200 };
 
+export interface TypedSignatureFont {
+  id: string;
+  labelKey: string;
+  cssFamily: string;
+  italic?: boolean;
+}
+
+export const TYPED_SIGNATURE_FONTS: readonly TypedSignatureFont[] = [
+  { id: 'script', labelKey: 'signature.font.script', cssFamily: '"Brush Script MT", "Segoe Script", "Apple Chancery", "Snell Roundhand", cursive', italic: true },
+  { id: 'kaiti', labelKey: 'signature.font.kaiti', cssFamily: '"KaiTi", "STKaiti", "BiauKai", "DFKai-SB", "Noto Serif CJK SC", Georgia, serif', italic: false },
+  { id: 'serif', labelKey: 'signature.font.serif', cssFamily: 'Georgia, "Times New Roman", "Songti SC", serif', italic: true },
+  { id: 'mono', labelKey: 'signature.font.clean', cssFamily: '"Segoe UI", "Helvetica Neue", "PingFang SC", sans-serif', italic: false },
+];
+
+export function formatSignatureDate(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function paintSignature(context: CanvasRenderingContext2D, strokes: SignatureStroke[]) {
   context.lineJoin = 'round'; context.lineCap = 'round';
   for (const stroke of strokes) {
@@ -33,7 +54,7 @@ function result(element: HTMLCanvasElement, filename: string): PendingImageData 
 }
 
 /** Crop only unused drawing space; the PNG keeps transparent pixels around the ink. */
-export function createDrawnSignature(strokes: SignatureStroke[]): PendingImageData {
+export function createDrawnSignature(strokes: SignatureStroke[], dateStamp?: string): PendingImageData {
   if (!strokes.length || strokes.length > SIGNATURE_LIMITS.strokes) throw new Error('Draw your signature before placing it.');
   const points = strokes.flatMap(stroke => stroke.points);
   if (!points.length || points.length > SIGNATURE_LIMITS.points || strokes.some(stroke => !/^#[0-9a-f]{6}$/i.test(stroke.color) || !Number.isFinite(stroke.width) || stroke.width < 1 || stroke.width > 10)
@@ -44,9 +65,66 @@ export function createDrawnSignature(strokes: SignatureStroke[]): PendingImageDa
   const top = Math.max(0, Math.floor(Math.min(...points.map(point => point.y)) - padding));
   const right = Math.min(SIGNATURE_PAD.width, Math.ceil(Math.max(...points.map(point => point.x)) + padding));
   const bottom = Math.min(SIGNATURE_PAD.height, Math.ceil(Math.max(...points.map(point => point.y)) + padding));
-  const { element, context } = canvas(Math.max(1, right - left) * 2, Math.max(1, bottom - top) * 2);
-  context.scale(2, 2); context.translate(-left, -top); paintSignature(context, strokes);
+  const dateExtra = dateStamp ? 28 : 0;
+  const logicalWidth = Math.max(dateStamp ? 140 : 1, right - left);
+  const logicalHeight = Math.max(1, bottom - top) + dateExtra;
+  const { element, context } = canvas(logicalWidth * 2, logicalHeight * 2);
+  context.scale(2, 2);
+  context.save();
+  context.translate(-left, -top);
+  paintSignature(context, strokes);
+  context.restore();
+  if (dateStamp) {
+    context.fillStyle = strokes[strokes.length - 1]?.color || '#111111';
+    context.font = '14px "Segoe UI", system-ui, sans-serif';
+    context.textAlign = 'right';
+    context.textBaseline = 'bottom';
+    context.fillText(dateStamp, logicalWidth - 4, logicalHeight - 4);
+  }
   return result(element, 'handwritten-signature.png');
+}
+
+/** Render a typed signature in cursive/calligraphy style with optional date stamp. */
+export function createTypedSignature(
+  text: string,
+  fontId: string,
+  color: string,
+  dateStamp?: string,
+): PendingImageData {
+  const cleaned = text.trim();
+  if (!cleaned) throw new Error('Enter your name to create a typed signature.');
+  if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error('Invalid signature color.');
+  const fontDef = TYPED_SIGNATURE_FONTS.find(f => f.id === fontId) ?? TYPED_SIGNATURE_FONTS[0];
+  const fontSize = 56;
+  const fontSpec = `${fontDef.italic ? 'italic ' : ''}${fontSize}px ${fontDef.cssFamily}`;
+
+  const measureCanvas = document.createElement('canvas');
+  const measureCtx = measureCanvas.getContext('2d');
+  if (!measureCtx) throw new Error('Your browser could not create the signature image.');
+  measureCtx.font = fontSpec;
+  const textWidth = Math.ceil(measureCtx.measureText(cleaned).width);
+  const paddingX = 24;
+  const paddingTop = 18;
+  const textHeight = Math.ceil(fontSize * 1.4);
+  const dateExtra = dateStamp ? 28 : 0;
+  const logicalWidth = Math.max(160, Math.min(900, textWidth + paddingX * 2));
+  const logicalHeight = textHeight + paddingTop + dateExtra;
+
+  const { element, context } = canvas(logicalWidth * 2, logicalHeight * 2);
+  context.scale(2, 2);
+  context.fillStyle = color;
+  context.font = fontSpec;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(cleaned, logicalWidth / 2, paddingTop + textHeight / 2, logicalWidth - paddingX);
+
+  if (dateStamp) {
+    context.font = '14px "Segoe UI", system-ui, sans-serif';
+    context.textAlign = 'right';
+    context.textBaseline = 'bottom';
+    context.fillText(dateStamp, logicalWidth - 10, logicalHeight - 4);
+  }
+  return result(element, `${cleaned.slice(0, 32).replace(/[^a-zA-Z0-9\u4e00-\u9fff_-]/g, '_') || 'typed'}-signature.png`);
 }
 
 /** Validate encoded dimensions before decoding; normalize EXIF orientation and keep alpha. */

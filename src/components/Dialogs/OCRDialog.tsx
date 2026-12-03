@@ -141,7 +141,14 @@ function OCRSession({ totalPages, currentPage, onClose, onRun }: OCRDialogProps)
         <p id="ocr-range-help" className="ocr-help">{t("m.use.page.numbers.and.ranges.for.example.1.3.5.th.dd4118")}{' '}{totalPages} {totalPages === 1 ? t("m.page.767013") : t("m.pages.eec654")}.</p>
         <label htmlFor="ocr-language">{t("m.recognition.language.9f7dbf")}</label>
         <select id="ocr-language" value={language} onChange={event => setLanguage(event.target.value as OCRLanguage)}>
-          <option value="eng">{t("m.english.649df0")}</option><option value="chi_sim+eng">{t("m.simplified.chinese.english.c53863")}</option>
+          <option value="eng">{t("m.english.649df0")}</option>
+          <option value="chi_sim+eng">{t("m.simplified.chinese.english.c53863")}</option>
+          <option value="chi_tra+eng">{t("ocr.lang.chiTra")}</option>
+          <option value="jpn+eng">{t("ocr.lang.jpn")}</option>
+          <option value="kor+eng">{t("ocr.lang.kor")}</option>
+          <option value="fra+eng">{t("ocr.lang.fra")}</option>
+          <option value="deu+eng">{t("ocr.lang.deu")}</option>
+          <option value="spa+eng">{t("ocr.lang.spa")}</option>
         </select>
         <label className="ocr-checkbox"><input type="checkbox" checked={skipExistingText} onChange={event => setSkipExistingText(event.target.checked)} />{t("m.skip.pages.that.already.contain.text.534523")}</label>
         {!skipExistingText && <p className="ocr-help">{t("m.recognizing.pages.that.already.have.text.can.add.aab305")}</p>}
@@ -152,7 +159,21 @@ function OCRSession({ totalPages, currentPage, onClose, onRun }: OCRDialogProps)
         <p role="status">{canceling ? t("m.canceling.ocr.2023cd") : saving ? t("m.saving.recognized.text.c42061") : translateMessage(progress?.status)}{!saving && !canceling && progress?.pageNumber ? t("m.page.completed.dd308b", { v0: progress.pageNumber, v1: progress.completedPages, v2: progress.totalPages }) : ''}</p>
       </div>}
       {!busy && message && <p role="status" className="ocr-result-message">{translateMessage(message)}</p>}
-      {results && <div className="ocr-results"><table><caption>{t("m.recognition.results.174b57")}</caption><thead><tr><th>{t("m.page.fb0627")}</th><th>{t("m.result.5faa59")}</th><th>{t("m.words.d26d55")}</th></tr></thead><tbody>
+      {results && <div className="ocr-results">
+        {results.some(r => r.text.trim()) && (
+          <div className="ocr-export-bar">
+            <button type="button" onClick={() => {
+              const combined = results.filter(r => r.text.trim()).map(r => `--- Page ${r.pageNumber} ---\n${r.text.trim()}`).join('\n\n');
+              const blob = new Blob([combined + '\n'], { type: 'text/plain;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url; link.download = 'ocr-recognized-text.txt';
+              document.body.appendChild(link); link.click(); document.body.removeChild(link);
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}>{t('ocr.exportText')}</button>
+          </div>
+        )}
+        <table><caption>{t("m.recognition.results.174b57")}</caption><thead><tr><th>{t("m.page.fb0627")}</th><th>{t("m.result.5faa59")}</th><th>{t("m.words.d26d55")}</th></tr></thead><tbody>
         {results.map(result => <tr key={result.pageNumber}><th scope="row">{result.pageNumber}</th><td>{result.status === 'recognized' ? t("m.text.added.f668a2") : result.status === 'skipped-existing-text' ? t("m.skipped.existing.text.c09e0c") : t("m.no.text.detected.a4c994")}</td><td>{result.wordCount}</td></tr>)}
       </tbody></table></div>}
       {error && <p role="alert" className="ocr-error"><ErrorMessage error={error} /></p>}

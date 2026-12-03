@@ -1,0 +1,196 @@
+.digsig-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--gray-7);
+  border-radius: 12px;
+  background: var(--gray-2);
+  color: var(--gray-12);
+  box-shadow: 0 16px 60px rgba(0, 0, 0, 0.35);
+}
+
+.digsig-dialog[open] { display: flex; flex-direction: column; }
+.digsig-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+
+.digsig-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--gray-5);
+}
+
+.digsig-dialog h2 { margin: 0; font-size: 19px; }
+.digsig-dialog header p { margin: 4px 0 0; font-size: 12.5px; color: var(--gray-11); }
+
+.digsig-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--gray-5);
+  background: var(--gray-3);
+}
+
+.digsig-body {
+  padding: 16px 20px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.digsig-empty {
+  text-align: center;
+  padding: 1.5rem 1rem;
+  color: var(--gray-11);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.digsig-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.digsig-card {
+  border: 1px solid var(--gray-6);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--gray-1);
+}
+
+.digsig-card.digsig-verified { border-color: var(--green-6); }
+.digsig-card.digsig-modified { border-color: var(--red-7); }
+
+.digsig-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.digsig-verified .digsig-card-head svg { color: var(--green-11); }
+.digsig-modified .digsig-card-head svg { color: var(--red-11); }
+.digsig-unverified .digsig-card-head svg { color: var(--amber-11); }
+
+.digsig-badge {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gray-4);
+}
+
+.digsig-verified .digsig-badge { background: var(--green-4); color: var(--green-11); }
+.digsig-modified .digsig-badge { background: var(--red-3); color: var(--red-11); }
+
+.digsig-meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.digsig-meta dt { color: var(--gray-10); font-weight: 500; }
+.digsig-meta dd { margin: 0; word-break: break-word; }
+
+.digsig-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.digsig-source-toggle {
+  display: flex;
+  gap: 8px;
+}
+
+.digsig-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.digsig-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.digsig-form input,
+.digsig-form textarea {
+  padding: 7px 9px;
+  border: 1px solid var(--gray-7);
+  border-radius: 6px;
+  background: var(--gray-1);
+  color: var(--gray-12);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.digsig-form textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.digsig-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--gray-11);
+}
+
+.digsig-backup-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--blue-3);
+  font-size: 12px;
+}
+
+.digsig-error {
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--red-3);
+  color: var(--red-11);
+  font-size: 13px;
+}
+
+.digsig-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--gray-5);
+}
+
+.digsig-dialog button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--gray-7);
+  background: var(--gray-3);
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.digsig-dialog button[aria-selected="true"],
+.digsig-dialog button[aria-pressed="true"],
+.digsig-dialog .digsig-primary {
+  background: var(--blue-9);
+  border-color: var(--blue-9);
+  color: #fff;
+}
+
+.digsig-dialog button:disabled { opacity: 0.5; cursor: default; }

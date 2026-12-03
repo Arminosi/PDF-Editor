@@ -2,9 +2,9 @@ import type { Page as RecognizedPage } from 'tesseract.js';
 import { loadMuPDF } from '../utils/mupdf';
 import { LocalOCRWorker } from './localOCRWorker';
 import { appendInvisibleText } from './pdfTextLayer';
-import { checkAborted } from './types';
-import type { OCROptions, OCRPageResult, OCRProgress, OCRWord } from './types';
-export type { OCRLanguage, OCROptions, OCRPageResult, OCRProgress } from './types';
+import { checkAborted, SUPPORTED_OCR_LANGUAGES } from './types';
+import type { OCRLanguage, OCROptions, OCRPageResult, OCRProgress, OCRWord, RegionOCRResult } from './types';
+export type { OCRLanguage, OCROptions, OCRPageResult, OCRProgress, RegionOCRResult } from './types';
 
 const DPI = 200;
 const MAX_SIDE = 4096;
@@ -32,11 +32,36 @@ function recognizedWords(result: RecognizedPage, width: number, height: number):
   return output;
 }
 
+/** Recognize a cropped PNG image region using the local OCR worker. */
+export async function recognizeImageRegion(
+  png: Uint8Array,
+  language: OCRLanguage = 'chi_sim+eng',
+  signal?: AbortSignal,
+): Promise<RegionOCRResult> {
+  checkAborted(signal);
+  if (!SUPPORTED_OCR_LANGUAGES.includes(language)) {
+    throw new Error('Unsupported OCR language.');
+  }
+  const worker = new LocalOCRWorker(signal);
+  try {
+    await worker.initialize(language);
+    checkAborted(signal);
+    const result = await worker.recognize(png);
+    checkAborted(signal);
+    return {
+      text: (result.text ?? '').trim(),
+      confidence: Number.isFinite(result.confidence) ? result.confidence : null,
+    };
+  } finally {
+    worker.terminate();
+  }
+}
+
 /** Recognize locally, preserving original page content and adding invisible text. */
 export async function recognizePDF(data: ArrayBuffer, options: OCROptions = {}): Promise<{ data: Uint8Array; pages: OCRPageResult[] }> {
   checkAborted(options.signal);
   const language = options.language ?? 'eng';
-  if (language !== 'eng' && language !== 'chi_sim+eng') throw new Error('Unsupported OCR language. Choose English or Chinese + English.');
+  if (!SUPPORTED_OCR_LANGUAGES.includes(language)) throw new Error('Unsupported OCR language. Choose English or Chinese + English.');
   const engine = await loadMuPDF();
   checkAborted(options.signal);
   const document = new engine.PDFDocument(data);

@@ -1,9 +1,11 @@
 import type { Page as RecognizedPage } from 'tesseract.js';
-import type { OCRLanguage } from './types';
+import { isBundledOCRLanguage, type OCRLanguage } from './types';
 import { abortError, checkAborted } from './types';
 
 interface WorkerProgress { status: string; progress: number }
 interface PendingJob { action: string; resolve: (data: unknown) => void; reject: (error: Error) => void }
+
+const REMOTE_LANG_CDN = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/fast/4.0.0_best_int';
 
 /**
  * Adapter for the bundled Tesseract.js 6.0.1 worker protocol. Keep this version
@@ -89,8 +91,11 @@ export class LocalOCRWorker {
   async initialize(language: OCRLanguage) {
     const assets = new URL(`${import.meta.env.BASE_URL}ocr/`, window.document.baseURI);
     await this.run('load', { options: { lstmOnly: true, corePath: new URL('core/', assets).href, logging: false } });
+    const langPath = isBundledOCRLanguage(language)
+      ? new URL('lang/', assets).href
+      : `${REMOTE_LANG_CDN}/`;
     await this.run('loadLanguage', { langs: language, options: {
-      langPath: new URL('lang/', assets).href, gzip: true, lstmOnly: true,
+      langPath, gzip: true, lstmOnly: true,
       cachePath: 'pdf-editor-tesseract-6.0.1-model-1.0.0-best-int', cacheMethod: 'write',
     } });
     await this.run('initialize', { langs: language, oem: 1, config: {} });

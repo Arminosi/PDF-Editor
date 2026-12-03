@@ -3,6 +3,7 @@ import { LanguageSwitcher } from "../Workspace/LanguageSwitcher";
 import { useLocale, t } from "../../i18n";
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPDFFromImages, validateImageCollection, IMAGE_LIMITS, type PDFImageInput, type ImageInfo, type ImagePDFOptions } from '../../core/ImagePDF';
+import { createPDFFromText } from '../../core/TextToPDF';
 import './ConversionDialog.css';
 import './CreatePDFDialog.css';
 
@@ -20,7 +21,10 @@ export function CreatePDFDialog({ onCreate, onClose }: CreatePDFDialogProps) {
   const controller = useRef<AbortController | null>(null);
   const opening = useRef(false);
   const closeAfterCancel = useRef(false);
+  const [sourceMode, setSourceMode] = useState<'images' | 'text'>('images');
   const [images, setImages] = useState<SelectedImage[]>([]);
+  const [textContent, setTextContent] = useState('');
+  const [textFormat, setTextFormat] = useState<'markdown' | 'plain'>('markdown');
   const [pageSize, setPageSize] = useState<ImagePDFOptions['pageSize']>('a4');
   const [orientation, setOrientation] = useState<ImagePDFOptions['orientation']>('portrait');
   const [margin, setMargin] = useState('10');
@@ -97,17 +101,40 @@ export function CreatePDFDialog({ onCreate, onClose }: CreatePDFDialogProps) {
     return next;
   });
 
+  const handleLoadTextFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      setTextContent(text);
+      setTextFormat(/\.md$/i.test(file.name) ? 'markdown' : 'plain');
+      setFileName(`${file.name.replace(/\.[^.]+$/, '') || 'document'}.pdf`);
+      setError(null);
+    } catch {
+      setError(t('createPdf.textReadError'));
+    }
+  };
+
   const create = async (event: FormEvent) => {
     event.preventDefault();
-    if (controller.current || !active.current || !images.length) return;
+    if (controller.current || !active.current) return;
+    if (sourceMode === 'images' && !images.length) return;
+    if (sourceMode === 'text' && !textContent.trim()) return;
     const millimeters = Number(margin), name = fileName.trim().replace(/[\\/]/g, '-');
     if (!margin.trim() || !Number.isFinite(millimeters) || millimeters < 0 || millimeters > 50.8) { setError('Enter a margin between 0 and 50.8 mm.'); return; }
     if (!name || name.toLowerCase() === '.pdf') { setError('Enter a PDF file name.'); return; }
     const operation = new AbortController(); controller.current = operation;
-    closeAfterCancel.current = false; setError(null); setStage('creating'); setProgress({ completed: 0, total: images.length });
+    closeAfterCancel.current = false; setError(null); setStage('creating'); setProgress({ completed: 0, total: sourceMode === 'images' ? images.length : 1 });
     try {
-      const bytes = await createPDFFromImages(images, { pageSize, orientation, margin: millimeters * 72 / 25.4, signal: operation.signal,
-        onProgress: (completed, total) => { if (active.current && !operation.signal.aborted) setProgress({ completed, total }); } });
+      const bytes = sourceMode === 'images'
+        ? await createPDFFromImages(images, {
+          pageSize, orientation, margin: millimeters * 72 / 25.4, signal: operation.signal,
+          onProgress: (completed, total) => { if (active.current && !operation.signal.aborted) setProgress({ completed, total }); },
+        })
+        : await createPDFFromText(textContent, {
+          pageSize: pageSize === 'letter' ? 'letter' : 'a4',
+          marginPt: Math.max(18, millimeters * 72 / 25.4),
+          mode: textFormat,
+          title: name.replace(/\.pdf$/i, ''),
+        });
       operation.signal.throwIfAborted();
       if (!active.current) return;
       opening.current = true; setStage('opening');
@@ -121,33 +148,87 @@ export function CreatePDFDialog({ onCreate, onClose }: CreatePDFDialogProps) {
     } finally { finish(operation); }
   };
 
+  const canCreate = sourceMode === 'images' ? images.length > 0 : textContent.trim().length > 0;
+
   return <dialog ref={dialog} className="conversion-dialog create-pdf-dialog" aria-labelledby="create-pdf-title"
     onKeyDown={event => { event.stopPropagation(); if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault(); }}
     onCancel={event => { event.preventDefault(); close(); }}>
     <header><h2 id="create-pdf-title">{t("m.create.pdf.from.images.0a9d94")}</h2><div className="dialog-language"><LanguageSwitcher /></div><button type="button" aria-label={t("m.close.pdf.creation.f61d07")} disabled={stage === 'opening' || canceling} onClick={close}>×</button></header>
-    <p>{t("m.choose.png.or.jpeg.images.each.image.becomes.one.ea81a1")}</p>
+    <div className="create-pdf-mode-tabs" role="tablist" aria-label={t('createPdf.sourceMode')}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={sourceMode === 'images'}
+        disabled={busy}
+        onClick={() => { setSourceMode('images'); if (fileName === 'document.pdf') setFileName('images.pdf'); }}
+      >
+        {t('createPdf.mode.images')}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={sourceMode === 'text'}
+        disabled={busy}
+        onClick={() => { setSourceMode('text'); if (fileName === 'images.pdf') setFileName('document.pdf'); }}
+      >
+        {t('createPdf.mode.markdown')}
+      </button>
+    </div>
+    {sourceMode === 'images' && <p>{t("m.choose.png.or.jpeg.images.each.image.becomes.one.ea81a1")}</p>}
+    {sourceMode === 'text' && <p>{t('createPdf.textHint')}</p>}
     <form onSubmit={create}>
       <fieldset disabled={busy}>
-        <label>{t("m.images.09e871")}<input ref={input} type="file" multiple accept=".png,.jpg,.jpeg,image/png,image/jpeg" onChange={event => {
-          const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files);
-        }} /></label>
-        {!!images.length && <ol className="create-pdf-images" aria-label={t("m.image.page.order.d0c46a")}>
-          {images.map((image, index) => <li key={image.id}><span className="create-pdf-image-number">{index + 1}</span><div className="create-pdf-image-description"><strong>{image.name}</strong><span>{t("m.pixels.0503c5", { v0: image.info.width, v1: image.info.height, v2: image.info.format.toUpperCase() })}</span></div>
-            <div className="create-pdf-image-actions"><button type="button" aria-label={t("m.move.image.earlier.2bdde1", { v0: index + 1 })} disabled={busy || index === 0} onClick={() => move(index, -1)}>↑</button>
-              <button type="button" aria-label={t("m.move.image.later.83f463", { v0: index + 1 })} disabled={busy || index === images.length - 1} onClick={() => move(index, 1)}>↓</button>
-              <button type="button" aria-label={t("m.remove.image.eda196", { v0: index + 1, v1: image.name })} onClick={() => setImages(previous => previous.filter(item => item.id !== image.id))}>{t("m.remove.e96390")}</button></div></li>)}
-        </ol>}
+        {sourceMode === 'images' ? (
+          <>
+            <label>{t("m.images.09e871")}<input ref={input} type="file" multiple accept=".png,.jpg,.jpeg,image/png,image/jpeg" onChange={event => {
+              const files = [...(event.target.files ?? [])]; event.target.value = ''; void addImages(files);
+            }} /></label>
+            {!!images.length && <ol className="create-pdf-images" aria-label={t("m.image.page.order.d0c46a")}>
+              {images.map((image, index) => <li key={image.id}><span className="create-pdf-image-number">{index + 1}</span><div className="create-pdf-image-description"><strong>{image.name}</strong><span>{t("m.pixels.0503c5", { v0: image.info.width, v1: image.info.height, v2: image.info.format.toUpperCase() })}</span></div>
+                <div className="create-pdf-image-actions"><button type="button" aria-label={t("m.move.image.earlier.2bdde1", { v0: index + 1 })} disabled={busy || index === 0} onClick={() => move(index, -1)}>↑</button>
+                  <button type="button" aria-label={t("m.move.image.later.83f463", { v0: index + 1 })} disabled={busy || index === images.length - 1} onClick={() => move(index, 1)}>↓</button>
+                  <button type="button" aria-label={t("m.remove.image.eda196", { v0: index + 1, v1: image.name })} onClick={() => setImages(previous => previous.filter(item => item.id !== image.id))}>{t("m.remove.e96390")}</button></div></li>)}
+            </ol>}
+          </>
+        ) : (
+          <div className="create-pdf-text-section">
+            <div className="create-pdf-text-toolbar">
+              <label>
+                {t('createPdf.textFormatLabel')}
+                <select value={textFormat} onChange={e => setTextFormat(e.target.value as 'markdown' | 'plain')}>
+                  <option value="markdown">{t('textExport.format.markdown')}</option>
+                  <option value="plain">{t('textExport.format.txt')}</option>
+                </select>
+              </label>
+              <label className="create-pdf-text-upload">
+                {t('createPdf.loadTextFile')}
+                <input type="file" accept=".md,.txt,.markdown,text/plain,text/markdown" onChange={e => {
+                  const file = e.target.files?.[0]; e.target.value = '';
+                  if (file) void handleLoadTextFile(file);
+                }} />
+              </label>
+            </div>
+            <textarea
+              className="create-pdf-textarea"
+              rows={9}
+              value={textContent}
+              onChange={e => setTextContent(e.target.value)}
+              placeholder={t('createPdf.textPlaceholder')}
+              aria-label={t('createPdf.textPlaceholder')}
+            />
+          </div>
+        )}
         <div className="create-pdf-options">
-          <label>{t("m.page.size.c118e2")}<select value={pageSize} onChange={event => setPageSize(event.target.value as ImagePDFOptions['pageSize'])}><option value="a4">{t("m.a4.de69a6")}</option><option value="letter">{t("m.letter.ee1405")}</option><option value="image">{t("m.match.image.size.559142")}</option></select></label>
-          <label>{t("m.orientation.86e4e3")}<select value={orientation} disabled={busy || pageSize === 'image'} onChange={event => setOrientation(event.target.value as ImagePDFOptions['orientation'])}><option value="portrait">{t("m.portrait.92b6b1")}</option><option value="landscape">{t("m.landscape.7dc4be")}</option></select></label>
+          <label>{t("m.page.size.c118e2")}<select value={pageSize} onChange={event => setPageSize(event.target.value as ImagePDFOptions['pageSize'])}><option value="a4">{t("m.a4.de69a6")}</option><option value="letter">{t("m.letter.ee1405")}</option>{sourceMode === 'images' && <option value="image">{t("m.match.image.size.559142")}</option>}</select></label>
+          {sourceMode === 'images' && <label>{t("m.orientation.86e4e3")}<select value={orientation} disabled={busy || pageSize === 'image'} onChange={event => setOrientation(event.target.value as ImagePDFOptions['orientation'])}><option value="portrait">{t("m.portrait.92b6b1")}</option><option value="landscape">{t("m.landscape.7dc4be")}</option></select></label>}
           <label>{t("m.margin.mm.bcf854")}<input type="number" min="0" max="50.8" step="any" value={margin} onChange={event => setMargin(event.target.value)} /></label>
         </div>
-        {pageSize === 'image' && <p className="conversion-hint">{t("m.match.image.size.uses.1.pdf.point.per.image.pixe.a90562")}</p>}
+        {sourceMode === 'images' && pageSize === 'image' && <p className="conversion-hint">{t("m.match.image.size.uses.1.pdf.point.per.image.pixe.a90562")}</p>}
         <label>{t("m.pdf.file.name.917f85")}<input value={fileName} onChange={event => setFileName(event.target.value)} /></label>
       </fieldset>
       {busy && <div className="conversion-progress"><progress max={progress.total} value={progress.completed} aria-label={t("m.pdf.creation.progress.7a5ac7")} /><p role="status">{canceling ? t("m.canceling.9dd59f") : stage === 'reading' ? t("m.reading.images.8cec4e", { v0: progress.completed, v1: progress.total }) : stage === 'opening' ? t("m.opening.the.created.pdf.9f1a97") : t("m.creating.pdf.fb2d73", { v0: progress.completed, v1: progress.total })}</p></div>}
       {error && <p role="alert" className="conversion-error"><ErrorMessage error={error} /></p>}
-      <footer><button type="button" disabled={stage === 'opening' || canceling} onClick={close}>{t("m.cancel.77dfd2")}</button><button type="submit" className="conversion-primary" disabled={busy || !images.length}>{t("m.create.pdf.a18c88")}</button></footer>
+      <footer><button type="button" disabled={stage === 'opening' || canceling} onClick={close}>{t("m.cancel.77dfd2")}</button><button type="submit" className="conversion-primary" disabled={busy || !canCreate}>{t("m.create.pdf.a18c88")}</button></footer>
     </form>
   </dialog>;
 }

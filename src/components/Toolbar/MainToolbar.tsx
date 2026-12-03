@@ -9,6 +9,8 @@ import {
   FileUp,
   Download,
   Save,
+  Printer,
+  MonitorDown,
   ChevronLeft,
   ChevronRight,
   ZoomIn,
@@ -23,6 +25,7 @@ import {
   MoveHorizontal,
   ChevronDown,
 } from 'lucide-react';
+import { promptPWAInstall, subscribePWAInstallable } from '../../utils/pwa';
 import type { ZoomMode } from '../../store/documentStore';
 import './MainToolbar.css';
 
@@ -38,6 +41,7 @@ interface MainToolbarProps {
   onExport: () => void;
   onSave?: () => void;
   onSaveAs?: () => void;
+  onPrint?: () => void;
   onOpenFileFromPicker?: () => void;
   isSaving?: boolean;
   fileNameOverride?: string;
@@ -73,6 +77,7 @@ export function MainToolbar({
   onExport,
   onSave,
   onSaveAs,
+  onPrint,
   onOpenFileFromPicker,
   isSaving = false,
   fileNameOverride,
@@ -99,6 +104,9 @@ export function MainToolbar({
   const fileMenu = useRef<HTMLDivElement>(null);
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
   const [pageDraft, setPageDraft] = useState({ page: currentPage, value: String(currentPage) });
+  const [canInstallPWA, setCanInstallPWA] = useState(false);
+
+  useEffect(() => subscribePWAInstallable(setCanInstallPWA), []);
 
   const openFileMenu = () => {
     const bounds = fileMenuButton.current?.getBoundingClientRect();
@@ -383,6 +391,7 @@ export function MainToolbar({
             </div>}
             {onCreatePDF && <button type="button" disabled={isSaving} onClick={() => selectFileAction(onCreatePDF)}>{t("m.create.pdf.from.images.74adad")}</button>}
             {onExportPages && <button type="button" disabled={!hasDocument || isSaving} onClick={() => selectFileAction(onExportPages)}>{t("m.export.pages.8f8203")}</button>}
+            {onPrint && <button type="button" data-file-action="print" disabled={!hasDocument || isSaving} onClick={() => selectFileAction(onPrint)}>{t('print.action')}<kbd aria-hidden="true">{t('print.shortcut')}</kbd></button>}
             {!onSave && !onSaveAs && <button type="button" disabled={!hasDocument || isSaving} onClick={() => selectFileAction(onExport)}>{t('m.export.f3e4fa')}</button>}
           </div>}
         </>
@@ -423,7 +432,9 @@ export function MainToolbar({
 
       <div className="document-title" data-document-content title={fileName ? hasUnsavedChanges ? t('file.unsaved.name', { fileName }) : fileName : undefined}>{fileName ? `${fileName}${hasUnsavedChanges ? ' *' : ''}` : t("m.no.document.open.998af1")}</div>
       <div className="header-actions">
+        {hasDocument && onPrint && <button className="toolbar-btn icon-only" onClick={onPrint} disabled={isSaving} title={t('print.tooltip')} aria-label={t('print.action')}><Printer size={18} /></button>}
         {hasDocument && <button className="toolbar-btn icon-only" onClick={onToggleSearch} title={t("m.search.ctrl.f.2b439f")} aria-label={t("m.search.document.09bd84")}><Search size={18} /></button>}
+        {canInstallPWA && <button className="toolbar-btn icon-only" onClick={() => void promptPWAInstall()} title={t('pwa.installTooltip')} aria-label={t('pwa.install')}><MonitorDown size={18} /></button>}
         <ThemeSwitcher />
         <LanguageSwitcher />
       </div>

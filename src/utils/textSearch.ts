@@ -1,17 +1,44 @@
 export interface TextSearchOptions {
   caseSensitive: boolean;
   wholeWord: boolean;
+  regex?: boolean;
 }
 export interface TextMatch { start: number; end: number }
+
+export function compileSearchRegExp(query: string, options: TextSearchOptions): { expression: RegExp | null; error?: string } {
+  if (!query) return { expression: null };
+  const word = '[\\p{L}\\p{N}\\p{M}\\p{Pc}\\u200C\\u200D]';
+  const flags = options.caseSensitive ? 'gu' : 'giu';
+  if (options.regex) {
+    try {
+      const pattern = options.wholeWord ? `(?<!${word})(?:${query})(?!${word})` : query;
+      return { expression: new RegExp(pattern, flags) };
+    } catch (cause) {
+      return { expression: null, error: cause instanceof Error ? cause.message : 'Invalid regular expression' };
+    }
+  }
+  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = options.wholeWord ? `(?<!${word})${literal}(?!${word})` : literal;
+  return { expression: new RegExp(pattern, flags) };
+}
 
 /** Offsets always refer to the original UTF-16 text, including Unicode casing. */
 export function findTextMatches(text: string, query: string, options: TextSearchOptions): TextMatch[] {
   if (!query) return [];
-  const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const word = '[\\p{L}\\p{N}\\p{M}\\p{Pc}\\u200C\\u200D]';
-  const pattern = options.wholeWord ? `(?<!${word})${literal}(?!${word})` : literal;
-  const expression = new RegExp(pattern, options.caseSensitive ? 'gu' : 'giu');
-  return Array.from(text.matchAll(expression), match => ({ start: match.index, end: match.index + match[0].length }));
+  const { expression } = compileSearchRegExp(query, options);
+  if (!expression) return [];
+  const matches: TextMatch[] = [];
+  const maxMatches = 10_000;
+  let match: RegExpExecArray | null;
+  while ((match = expression.exec(text)) !== null) {
+    if (match[0].length === 0) {
+      expression.lastIndex++;
+      continue;
+    }
+    matches.push({ start: match.index, end: match.index + match[0].length });
+    if (matches.length >= maxMatches) break;
+  }
+  return matches;
 }
 
 /** The same text and item offsets drive both counting and visible highlights. */
